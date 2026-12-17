@@ -50,9 +50,19 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   await db.query('insert into platform_admins values ($1)', [U.admin]);
 
   console.log('Stores and staff');
-  const A = (await as('ravi', `select public.create_store('Sharma General Store','Ravi Sharma','Grocery','Pune','98765 43210','', '', 'sharma@okaxis','growth') id`))[0].id;
+  const A = (await as('ravi', `select public.create_store('Sharma General Store','Ravi Sharma','Grocery','Pune','98765 43210','', '', 'sharma@okaxis','growth','[{"name":"Rice 5 kg","price":350,"gst_rate":5},{"name":"Soap","price":45,"gst_rate":5}]') id`))[0].id;
   const B = (await as('anita', `select public.create_store('Anita Tailors','Anita Rao','Tailor','Mumbai','+91 9123456780') id`))[0].id;
   ok(!!A && !!B, 'two owners can each create a store');
+  console.log('\nApproval');
+  ok((await as('ravi', 'select status from public.my_stores()'))[0].status === 'pending', 'a new store waits for approval');
+  ok((await as('ravi', 'select * from stores')).length === 0, 'a waiting store\'s owner can\'t read store data yet');
+  ok(await fails('ravi', `select * from public.create_bill($1,'[{"name":"x","price":10,"qty":1,"gst_rate":5}]')`, [A]), 'a waiting store can\'t make bills');
+  ok(await fails('ravi', `insert into customers(store_id,name,phone) values ($1,'X','9000000009')`, [A]), 'a waiting store can\'t add customers');
+  ok(await fails('ravi', `select public.admin_set_plan($1,null,'active')`, [A]), 'an owner can\'t approve their own store');
+  await as('admin', `select public.admin_set_plan($1,null,'trial')`, [A]);
+  await as('admin', `select public.admin_set_plan($1,null,'trial')`, [B]);
+  ok((await as('ravi', 'select count(*)::int n from products'))[0].n === 2, 'after approval the store has its starter products');
+  ok((await as('ravi', 'select * from stores')).length === 1, 'after approval the owner can use the store');
   ok((await as('ravi', 'select phone from stores'))[0].phone === '9876543210', 'mobile number is cleaned to 10 digits');
   ok((await as('anita', 'select packs from stores'))[0].packs.join() === 'jobs,measure', 'tailor store gets order + measurement packs');
   ok((await as('ravi', 'select count(*)::int n from reminder_rules'))[0].n === 7, 'new store gets 7 reminder rules');
