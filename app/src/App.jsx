@@ -28,9 +28,18 @@ export default function App() {
     return (
       <div className="center">
         <div className="card" style={{ maxWidth: 440, textAlign: 'left' }}>
-          <h2>Account on hold</h2>
-          <p className="mut" style={{ margin: 0 }}>This store's TillTalk account is suspended or this login has been switched off, so it can't be used right now. Your data is safe.</p>
-          <p className="small mut" style={{ margin: 0 }}>Store owners: please contact TillTalk support. Staff: please ask your store owner.</p>
+          {s.locked.why === 'pending' ? <>
+            <h2>Waiting for approval</h2>
+            <p className="mut" style={{ margin: 0 }}>Thanks for registering{s.locked.name ? ` ${s.locked.name}` : ''}. TillTalk checks every new store before it goes live, usually within one working day.</p>
+            <p className="small mut" style={{ margin: 0 }}>Once approved you can start billing straight away. Tap Check again any time.</p>
+          </> : s.locked.why === 'blocked' ? <>
+            <h2>Login switched off</h2>
+            <p className="mut" style={{ margin: 0 }}>Your store owner has switched off this login{s.locked.name ? ` for ${s.locked.name}` : ''}. Please ask them to switch it back on.</p>
+          </> : <>
+            <h2>Account on hold</h2>
+            <p className="mut" style={{ margin: 0 }}>{s.locked.name || 'This store'}'s TillTalk account is on hold, so it can't be used right now. Your data is safe.</p>
+            <p className="small mut" style={{ margin: 0 }}>Store owners: please contact TillTalk support. Staff: please ask your store owner.</p>
+          </>}
           <button className="btn" onClick={() => s.refresh()}>Check again</button>
           <button className="btn ghost" onClick={() => supabase.auth.signOut()}>Log out</button>
         </div>

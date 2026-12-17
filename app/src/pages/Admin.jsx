@@ -38,7 +38,8 @@ export default function Admin() {
   }
 
   if (!stores) return wrap(s, <Loading />);
-  const reqs = stores.filter((x) => x.requested_plan_id);
+  const reqs = stores.filter((x) => x.requested_plan_id && x.status !== 'pending');
+  const waiting = stores.filter((x) => x.status === 'pending');
   const vals = Object.values(usage).filter(Boolean);
   const due = stores.filter((x) => x.status === 'active').reduce((a, x) => a + Number(usage[x.id]?.amount_due || 0), 0);
   const mk = vals.reduce((a, u) => a + u.mkt_used, 0), ut = vals.reduce((a, u) => a + u.util_used, 0);
@@ -56,11 +57,27 @@ export default function Admin() {
     <div className="kpis">
       <div className="kpi hot"><span className="small mut">Due this month from active stores</span><b>{inr(due)}</b></div>
       <div className="kpi"><span className="small mut">Your WhatsApp cost (est.)</span><b>{inr(Math.round(cost))}</b><span className="small mut">{mk} offer · {ut} bill messages</span></div>
-      <div className="kpi"><span className="small mut">Stores</span><b>{stores.length}</b><span className="small mut">{stores.filter((x) => x.status === 'active').length} active · {stores.filter((x) => x.status === 'trial').length} on trial</span></div>
+      <div className="kpi"><span className="small mut">Stores</span><b>{stores.length}</b><span className="small mut">{stores.filter((x) => x.status === 'active').length} active · {stores.filter((x) => x.status === 'trial').length} on trial · {waiting.length} waiting</span></div>
       <div className="kpi"><span className="small mut">Customers across stores</span><b>{vals.reduce((a, u) => a + u.customers, 0).toLocaleString('en-IN')}</b><span className="small mut">{vals.reduce((a, u) => a + u.bills_month, 0)} bills this month</span></div>
     </div>
     <p className="small mut" style={{ margin: '-6px 0 0' }}>The cost estimate uses Meta's India rates of ₹{META.mkt} per offer message and ₹{META.util} per bill message, plus 18% GST. Your WhatsApp provider's fee is extra. Only automatic messages count; there are none until WhatsApp sending is switched on.</p>
 
+    {waiting.length > 0 && (
+      <section className="card" style={{ borderColor: 'var(--acc)' }}>
+        <h3>New stores waiting for approval ({waiting.length})</h3>
+        <p className="small mut" style={{ margin: 0 }}>They can log in but can't bill or add customers until you approve them.</p>
+        {waiting.map((x) => (
+          <div key={x.id} style={{ display: 'grid', gap: 8, paddingTop: 10, borderTop: '1px solid var(--line)' }}>
+            <div><b>{x.name}</b><div className="small mut">{x.owner_name} · {x.type}{x.city ? ' · ' + x.city : ''} · {x.phone} · wants {planName(x.plan_id)}{x.gstin ? ' · GSTIN ' + x.gstin : ''} · registered {dstr(x.created_at)}</div></div>
+            <div className="row">
+              <button className="btn" onClick={() => setPlan(x.id, null, 'trial')}>Approve: free trial</button>
+              <button className="btn ghost" onClick={() => setPlan(x.id, null, 'active')}>Approve: paying</button>
+              <button className="btn danger" onClick={() => setAsk({ x, to: 'suspended' })}>Reject</button>
+            </div>
+          </div>
+        ))}
+      </section>
+    )}
     {reqs.length > 0 && (
       <section className="card">
         <h3>Plan change requests</h3>
@@ -89,8 +106,8 @@ export default function Admin() {
                 <td data-l="Store"><b>{x.name}</b><div className="small mut">{x.owner_name} · {x.type}{x.city ? ' · ' + x.city : ''} · {x.phone}<br />since {dstr(x.created_at)}{x.gstin ? ' · GSTIN ' + x.gstin : ''}</div></td>
                 <td data-l="Plan"><select value={x.plan_id} onChange={(e) => setPlan(x.id, e.target.value, null)} aria-label={`Plan for ${x.name}`}>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></td>
                 <td data-l="Status">
-                  <select value={x.status} onChange={(e) => setPlan(x.id, null, e.target.value)} aria-label={`Status for ${x.name}`}>{['trial', 'active', 'suspended'].map((t) => <option key={t}>{t}</option>)}</select>
-                  {x.status === 'suspended'
+                  <select value={x.status} onChange={(e) => setPlan(x.id, null, e.target.value)} aria-label={`Status for ${x.name}`}>{['pending', 'trial', 'active', 'suspended'].map((t) => <option key={t} value={t}>{t === 'pending' ? 'waiting' : t}</option>)}</select>
+                  {x.status === 'pending' ? null : x.status === 'suspended'
                     ? <button className="btn" style={{ marginTop: 6, minHeight: 36, padding: '4px 12px' }} onClick={() => setAsk({ x, to: 'active' })}>Release</button>
                     : <button className="btn danger" style={{ marginTop: 6, minHeight: 36, padding: '4px 12px' }} onClick={() => setAsk({ x, to: 'suspended' })}>Suspend</button>}
                 </td>
@@ -104,15 +121,15 @@ export default function Admin() {
         </tbody>
       </table>
       {!shown.length && <p className="empty">No stores found.</p>}
-      <p className="note">Suspended stores and their staff can't log in. Trial stores aren't counted in "Due this month".</p>
+      <p className="note">Waiting and suspended stores can log in but can't use TillTalk. Trial stores aren't counted in "Due this month".</p>
     </section>
 
     <Plans plans={plans} onSaved={load} />
     {ask && <Confirm
       text={ask.to === 'suspended'
-        ? `Suspend ${ask.x.name}? The owner and all staff are locked out straight away. Their data is kept, and you can release the store at any time.`
+        ? (ask.x.status === 'pending' ? `Reject ${ask.x.name}? The store is put on hold and can't be used. You can release it later if you change your mind.` : `Suspend ${ask.x.name}? The owner and all staff are locked out straight away. Their data is kept, and you can release the store at any time.`)
         : `Release ${ask.x.name}? It becomes Active and everyone can log in again with all their data.`}
-      yes={ask.to === 'suspended' ? 'Suspend store' : 'Release store'}
+      yes={ask.to === 'suspended' ? (ask.x.status === 'pending' ? 'Reject store' : 'Suspend store') : 'Release store'}
       onYes={async () => { const a = ask; setAsk(null); await setPlan(a.x.id, null, a.to); }}
       onNo={() => setAsk(null)} />}
   </>);

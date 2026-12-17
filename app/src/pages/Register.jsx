@@ -31,17 +31,14 @@ export default function Register({ finishing }) {
         if (error) throw error;
         if (!su.session) throw new Error('Your login was made, but TillTalk is still asking for email confirmation. Please contact TillTalk support.');
       }
-      const { data: storeId, error: e2 } = await supabase.rpc('create_store', {
+      const { error: e2 } = await supabase.rpc('create_store', {
         p_name: f.name, p_owner_name: f.owner, p_type: f.type, p_city: f.city, p_phone: phone,
         p_whatsapp: f.whatsapp, p_gstin: f.gstin.toUpperCase(), p_upi: f.upi, p_plan: f.plan,
+        p_products: (STARTER_PRODUCTS[f.type] || []).map(([name, price, gst_rate]) => ({ name, price, gst_rate })),
       });
       if (e2) throw e2;
-      const starter = STARTER_PRODUCTS[f.type] || [];
-      if (starter.length) {
-        await supabase.from('products').insert(starter.map(([name, price, gst_rate]) => ({ store_id: storeId, name, price, gst_rate })));
-      }
       await s.refresh();
-      toast('Store created');
+      toast('Store registered');
       nav('/');
     } catch (er) {
       setErr(friendly(er));
@@ -78,7 +75,7 @@ export default function Register({ finishing }) {
         {finishing
           ? <button type="button" className="btn ghost" onClick={() => supabase.auth.signOut()}>Log out</button>
           : <Link className="btn ghost" to="/">I already have a login</Link>}
-        <p className="small mut" style={{ margin: 0 }}>New stores start on a free trial. We'll check the plan with you before any charge.</p>
+        <p className="small mut" style={{ margin: 0 }}>TillTalk approves each new store, usually within one working day. You start on a free trial, and we'll check the plan with you before any charge.</p>
       </form>
     </div>
   );
