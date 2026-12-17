@@ -4,11 +4,16 @@ import { useSession, toast } from '../lib/session.jsx';
 import { inr, dstr } from '../lib/format.js';
 import { Loading } from '../lib/ui.jsx';
 
+// Meta's India rates per delivered message before 18% GST (Jan 2026 rate card).
+// Your provider's fee is extra. Update these if Meta changes its prices.
+const META = { mkt: 0.8631, util: 0.115, gst: 1.18 };
+
 export default function Admin() {
   const s = useSession();
   const [stores, setStores] = useState(null);
   const [plans, setPlans] = useState([]);
   const [usage, setUsage] = useState({});
+  const [q, setQ] = useState('');
 
   async function load() {
     const [{ data: st }, { data: pl }] = await Promise.all([
@@ -22,58 +27,147 @@ export default function Admin() {
   }
   useEffect(() => { load(); }, []);
 
-  async function set(id, plan, status) {
+  async function setPlan(id, plan, status) {
     const { error } = await supabase.rpc('admin_set_plan', { p_store: id, p_plan: plan, p_status: status });
     if (error) toast(friendly(error)); else { toast('Saved'); load(); }
   }
+  async function decline(id) {
+    const { error } = await supabase.from('stores').update({ requested_plan_id: null }).eq('id', id);
+    if (error) toast(friendly(error)); else { toast('Request declined'); load(); }
+  }
 
-  if (!stores) return <main><Loading /></main>;
+  if (!stores) return wrap(s, <Loading />);
   const reqs = stores.filter((x) => x.requested_plan_id);
+  const vals = Object.values(usage).filter(Boolean);
   const due = stores.filter((x) => x.status === 'active').reduce((a, x) => a + Number(usage[x.id]?.amount_due || 0), 0);
-  const body = (
-    <>
-      <div className="row" style={{ alignItems: 'center' }}>
-        <h2 style={{ flex: '1 1 auto' }}>TillTalk admin</h2>
-        {!s.store && <button className="btn ghost fixed" onClick={() => supabase.auth.signOut()}>Log out</button>}
-      </div>
-      <div className="kpis">
-        <div className="kpi hot"><span className="small mut">This month from active stores</span><b>{inr(due)}</b></div>
-        <div className="kpi"><span className="small mut">Stores</span><b>{stores.length}</b><span className="small mut">{stores.filter((x) => x.status === 'active').length} active</span></div>
-      </div>
-      {reqs.length > 0 && (
-        <section className="card">
-          <h3>Plan change requests</h3>
-          {reqs.map((x) => (
-            <div key={x.id} className="row" style={{ alignItems: 'center' }}>
-              <div><b>{x.name}</b><div className="small mut">{plans.find((p) => p.id === x.plan_id)?.name} → {plans.find((p) => p.id === x.requested_plan_id)?.name}</div></div>
-              <button className="btn fixed" onClick={() => set(x.id, x.requested_plan_id, null)}>Approve</button>
-            </div>
-          ))}
-        </section>
-      )}
-      <section style={{ display: 'grid', gap: 8 }}>
-        <h3>Stores</h3>
-        <table className="stack">
-          <thead><tr><th>Store</th><th>Plan</th><th>Status</th><th>Messages</th><th>Due</th></tr></thead>
-          <tbody>
-            {stores.map((x) => {
-              const u = usage[x.id];
-              return (
-                <tr key={x.id}>
-                  <td data-l="Store"><b>{x.name}</b><div className="small mut">{x.type} · {x.city} · {x.phone} · since {dstr(x.created_at)}</div></td>
-                  <td data-l="Plan"><select value={x.plan_id} onChange={(e) => set(x.id, e.target.value, null)} aria-label="Plan">{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></td>
-                  <td data-l="Status"><select value={x.status} onChange={(e) => set(x.id, null, e.target.value)} aria-label="Status">{['trial', 'active', 'suspended'].map((t) => <option key={t}>{t}</option>)}</select></td>
-                  <td data-l="Messages">{u ? `Offers ${u.mkt_used}/${u.mkt_included} · Bills ${u.util_used}/${u.util_included}` : '…'}</td>
-                  <td data-l="Due">{u ? inr(u.amount_due) : '…'}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {!stores.length && <p className="empty">No stores yet.</p>}
+  const mk = vals.reduce((a, u) => a + u.mkt_used, 0), ut = vals.reduce((a, u) => a + u.util_used, 0);
+  const cost = (mk * META.mkt + ut * META.util) * META.gst;
+  const ql = q.toLowerCase();
+  const shown = stores.filter((x) => !ql || [x.name, x.city, x.phone, x.owner_name, x.type].join(' ').toLowerCase().includes(ql));
+  const planName = (id) => plans.find((p) => p.id === id)?.name || id;
+
+  return wrap(s, <>
+    <div className="row" style={{ alignItems: 'center' }}>
+      <h2 style={{ flex: '1 1 auto' }}>TillTalk admin</h2>
+      {!s.store && <button className="btn ghost fixed" onClick={() => supabase.auth.signOut()}>Log out</button>}
+    </div>
+
+    <div className="kpis">
+      <div className="kpi hot"><span className="small mut">Due this month from active stores</span><b>{inr(due)}</b></div>
+      <div className="kpi"><span className="small mut">Your WhatsApp cost (est.)</span><b>{inr(Math.round(cost))}</b><span className="small mut">{mk} offer · {ut} bill messages</span></div>
+      <div className="kpi"><span className="small mut">Stores</span><b>{stores.length}</b><span className="small mut">{stores.filter((x) => x.status === 'active').length} active · {stores.filter((x) => x.status === 'trial').length} on trial</span></div>
+      <div className="kpi"><span className="small mut">Customers across stores</span><b>{vals.reduce((a, u) => a + u.customers, 0).toLocaleString('en-IN')}</b><span className="small mut">{vals.reduce((a, u) => a + u.bills_month, 0)} bills this month</span></div>
+    </div>
+    <p className="small mut" style={{ margin: '-6px 0 0' }}>The cost estimate uses Meta's India rates of ₹{META.mkt} per offer message and ₹{META.util} per bill message, plus 18% GST. Your WhatsApp provider's fee is extra. Only automatic messages count; there are none until WhatsApp sending is switched on.</p>
+
+    {reqs.length > 0 && (
+      <section className="card">
+        <h3>Plan change requests</h3>
+        {reqs.map((x) => (
+          <div key={x.id} className="row" style={{ alignItems: 'center' }}>
+            <div><b>{x.name}</b><div className="small mut">{planName(x.plan_id)} → {planName(x.requested_plan_id)}{x.requested_at ? ` · asked ${dstr(x.requested_at)}` : ''}</div></div>
+            <button className="btn fixed" onClick={() => setPlan(x.id, x.requested_plan_id, null)}>Approve</button>
+            <button className="btn ghost fixed" onClick={() => decline(x.id)}>Decline</button>
+          </div>
+        ))}
       </section>
-      <p className="note">Suspended stores can't log in. Plan prices and limits are in Supabase → Table Editor → plans.</p>
-    </>
+    )}
+
+    <section style={{ display: 'grid', gap: 8 }}>
+      <div className="row" style={{ alignItems: 'center' }}>
+        <h3 style={{ flex: '1 1 auto' }}>Stores</h3>
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, city, mobile" aria-label="Search stores" style={{ maxWidth: 280 }} />
+      </div>
+      <table className="stack">
+        <thead><tr><th>Store</th><th>Plan</th><th>Status</th><th>Customers</th><th>Bills (month)</th><th>Messages</th><th>Due</th></tr></thead>
+        <tbody>
+          {shown.map((x) => {
+            const u = usage[x.id];
+            return (
+              <tr key={x.id}>
+                <td data-l="Store"><b>{x.name}</b><div className="small mut">{x.owner_name} · {x.type}{x.city ? ' · ' + x.city : ''} · {x.phone}<br />since {dstr(x.created_at)}{x.gstin ? ' · GSTIN ' + x.gstin : ''}</div></td>
+                <td data-l="Plan"><select value={x.plan_id} onChange={(e) => setPlan(x.id, e.target.value, null)} aria-label={`Plan for ${x.name}`}>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></td>
+                <td data-l="Status"><select value={x.status} onChange={(e) => setPlan(x.id, null, e.target.value)} aria-label={`Status for ${x.name}`}>{['trial', 'active', 'suspended'].map((t) => <option key={t}>{t}</option>)}</select></td>
+                <td data-l="Customers">{u ? `${u.customers}${u.max_customers ? ' / ' + u.max_customers : ''}` : '…'}</td>
+                <td data-l="Bills (month)">{u ? u.bills_month : '…'}</td>
+                <td data-l="Messages">{u ? <>Offers {u.mkt_used}/{u.mkt_included}<br />Bills {u.util_used}/{u.util_included}</> : '…'}</td>
+                <td data-l="Due"><b>{u ? inr(u.amount_due) : '…'}</b></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {!shown.length && <p className="empty">No stores found.</p>}
+      <p className="note">Suspended stores and their staff can't log in. Trial stores aren't counted in "Due this month".</p>
+    </section>
+
+    <Plans plans={plans} onSaved={load} />
+  </>);
+}
+
+const wrap = (s, body) => (s.store ? body : <main>{body}</main>);
+
+const FIELDS = [
+  ['price', 'Price ₹/month', 1], ['max_staff', 'Staff logins', 1],
+  ['mkt_msgs', 'Offer messages/month', 1], ['extra_mkt', 'Extra offer message ₹', 0.01],
+  ['util_msgs', 'Bill messages/month', 1], ['extra_util', 'Extra bill message ₹', 0.01],
+  ['max_customers', 'Customers', 1], ['max_bills', 'Bills/month', 1],
+];
+
+function Plans({ plans, onSaved }) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <section style={{ display: 'grid', gap: 10 }}>
+      <div className="row" style={{ alignItems: 'center' }}>
+        <h3 style={{ flex: '1 1 auto' }}>Plans and limits</h3>
+        <button className="btn ghost fixed" onClick={() => setAdding(true)} disabled={adding}>Add plan</button>
+      </div>
+      <p className="small mut" style={{ margin: 0 }}>Offer messages are WhatsApp "marketing" messages (offers, win-back, birthdays). Bill messages are "utility" messages (bills, payment reminders, order updates). After the included messages, a store pays the extra price per message, or sending stops if the extra price is 0. For customers and bills, 0 means unlimited; for staff, 0 means owner only. Changes apply to every store on that plan straight away.</p>
+      <div className="grid2">
+        {plans.map((p) => <PlanForm key={p.id} plan={p} onSaved={onSaved} />)}
+        {adding && <PlanForm plan={null} sort={plans.length} onSaved={() => { setAdding(false); onSaved(); }} onCancel={() => setAdding(false)} />}
+      </div>
+    </section>
   );
-  return s.store ? body : <main>{body}</main>;
+}
+
+function PlanForm({ plan, sort, onSaved, onCancel }) {
+  const blank = { id: '', name: '', price: 0, max_staff: 0, mkt_msgs: 0, extra_mkt: 0, util_msgs: 0, extra_util: 0, max_customers: 0, max_bills: 0, auto_reminders: true, offers: false, active: true };
+  const [f, setF] = useState(plan ? { ...plan } : blank);
+  const [busy, setBusy] = useState(false);
+  const fullCost = ((+f.mkt_msgs || 0) * META.mkt + (+f.util_msgs || 0) * META.util) * META.gst;
+
+  async function save(e) {
+    e.preventDefault();
+    const row = { name: f.name.trim(), auto_reminders: !!f.auto_reminders, offers: !!f.offers, active: !!f.active };
+    for (const [k] of FIELDS) row[k] = Math.max(0, Number(f[k]) || 0);
+    setBusy(true);
+    let error;
+    if (plan) ({ error } = await supabase.from('plans').update(row).eq('id', plan.id));
+    else {
+      const id = f.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'plan';
+      ({ error } = await supabase.from('plans').insert({ ...row, id, sort }));
+    }
+    setBusy(false);
+    if (error) toast(friendly(error)); else { toast(`${row.name} saved`); onSaved(); }
+  }
+
+  return (
+    <form className="card" onSubmit={save}>
+      <label>Plan name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={30} /></label>
+      <div className="grid2" style={{ gridTemplateColumns: 'repeat(2,minmax(0,1fr))' }}>
+        {FIELDS.map(([k, l, step]) => (
+          <label key={k}>{l}<input type="number" min="0" step={step} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
+        ))}
+      </div>
+      <label className="sw"><input type="checkbox" checked={!!f.auto_reminders} onChange={(e) => setF({ ...f, auto_reminders: e.target.checked })} /> Automatic reminders</label>
+      <label className="sw"><input type="checkbox" checked={!!f.offers} onChange={(e) => setF({ ...f, offers: e.target.checked })} /> Offer campaigns</label>
+      <label className="sw"><input type="checkbox" checked={!!f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> Shown to stores</label>
+      <span className="small mut">Your WhatsApp cost if a store uses every included message: about {inr(Math.round(fullCost))}{+f.price ? `, against ${inr(f.price)} it pays you` : ''}.</span>
+      <div className="row">
+        <button className="btn ghost" disabled={busy}>{busy ? 'Saving…' : plan ? `Save ${plan.name}` : 'Create plan'}</button>
+        {onCancel && <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>}
+      </div>
+    </form>
+  );
 }

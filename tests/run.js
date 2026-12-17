@@ -152,6 +152,13 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   await as('ravi', `select public.request_plan($1,'pro')`, [A]);
   ok((await as('ravi', 'select requested_plan_id r from stores'))[0].r === 'pro', 'owner can request the Pro plan');
   ok(await fails('ravi', `select public.admin_set_plan($1,'pro')`, [A]), 'owner cannot approve their own request');
+  await as('admin', `update stores set requested_plan_id = null where id=$1`, [A]);
+  ok((await as('ravi', 'select requested_plan_id r from stores'))[0].r === null, 'admin can decline a plan request');
+  await as('ravi', `select public.request_plan($1,'pro')`, [A]);
+  await as('admin', `update plans set price = 899 where id='starter'`);
+  ok(+(await as('ravi', `select price from plans where id='starter'`))[0].price === 899, 'admin can change a plan price');
+  await as('ravi', `update plans set price = 1 where id='starter'`);
+  ok(+(await as('ravi', `select price from plans where id='starter'`))[0].price === 899, 'store owner cannot change plan prices');
   await as('admin', `select public.admin_set_plan($1,'pro','active')`, [A]);
   ok((await as('ravi', 'select plan_id, status from stores'))[0].plan_id === 'pro', 'admin approves: store is on Pro');
   await as('admin', `update plans set max_customers = 2 where id='free'`);
