@@ -269,6 +269,69 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   ok(lim.added === 1 && lim.over_limit === 1, 'import stops at the plan\'s customer limit');
   await as('admin', `update plans set max_customers = 0 where id='pro'`);
   ok(await fails('anita', `select public.import_customers($1,$2::jsonb)`, [A, '[{"phone":"9700000009"}]']), 'another store can\'t import into this one');
+
+  console.log('\nLoyalty points and referrals');
+  await as('ravi', `update stores set settings = settings || '{"loyalty":{"on":true,"earn_per":100,"point_value":1,"min_redeem":50},"referral":{"on":true,"new_discount":100,"referrer_points":200},"alert_discount_pct":10}'::jsonb where id=$1`, [A]);
+  const pts = async (ph) => (await as('ravi', `select points, ref_code, referred_by from customers where store_id=$1 and phone=$2`, [A, ph]))[0];
+  const mkBill = (who, items, extra = {}) => as(who, `select * from public.create_bill($1,$2::jsonb,$3,$4,$5,$6,$7,null,null,$8)`,
+    [A, JSON.stringify(items), extra.disc || 0, extra.mode || 'Cash', extra.phone || null, extra.name || null, extra.code || null, extra.redeem || 0]);
+  const L1 = [{ name: 'Saree', price: 2550, qty: 1, gst_rate: 5 }];
+  const lb = (await mkBill('suresh', L1, { phone: '9833300001', name: 'Lata Points' }))[0];
+  let c1 = await pts('9833300001');
+  ok(c1.points === 25, 'a ₹2,550 bill earns 25 points (1 per ₹100)');
+  ok(/^LATA\d{3}$/.test(c1.ref_code), `customer gets a referral code (${c1.ref_code})`);
+  ok(await fails('suresh', `update customers set points=9999 where store_id=$1 and phone='9833300001'`, [A]) || (await pts('9833300001')).points === 25, 'staff can\'t edit points directly');
+  ok(await fails('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash','9833300001',null,null,null,null,20)`, [A, JSON.stringify(L1)]), 'redeeming below the minimum (50) is refused');
+  await as('ravi', 'select public.adjust_points(id, 100, $2) from customers where store_id=$1 and phone=$3', [A, 'Opening balance', '9833300001']);
+  ok((await pts('9833300001')).points === 125, 'owner can add points (25 + 100)');
+  ok(await fails('suresh', `select public.adjust_points(id, 100) from customers where store_id=$1 and phone='9833300001'`, [A]), 'cashiers can\'t add points');
+  ok(await fails('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash','9833300001',null,null,null,null,500)`, [A, JSON.stringify(L1)]), 'can\'t redeem more points than the customer has');
+  const rb = (await mkBill('suresh', [{ name: 'Blouse', price: 500, qty: 1, gst_rate: 5 }], { phone: '9833300001', redeem: 100 }))[0];
+  const rbr = (await as('ravi', 'select * from bills where id=$1', [rb.bill_id]))[0];
+  ok(+rbr.total === 400 && rbr.points_used === 100 && rbr.points_earned === 4, 'redeeming 100 points takes ₹100 off; ₹400 earns 4');
+  ok((await pts('9833300001')).points === 29, 'balance after redeeming: 125 − 100 + 4 = 29');
+  ok((await as('ravi', `select count(*)::int n from alerts where bill_id=$1`, [rb.bill_id]))[0].n === 0, 'redeeming points doesn\'t raise a discount alert');
+  await as('meena', 'select public.cancel_bill($1)', [rb.bill_id]);
+  ok((await pts('9833300001')).points === 125, 'cancelling gives the points back and removes those earned');
+  await as('meena', `select public.edit_bill($1,$2::jsonb,0,'Cash','9833300001')`, [lb.bill_id, JSON.stringify([{ name: 'Saree', price: 1050, qty: 1, gst_rate: 5 }])]);
+  ok((await pts('9833300001')).points === 110 && (await as('ravi', 'select points_earned from bills where id=$1', [lb.bill_id]))[0].points_earned === 10, 'editing a bill re-works its points (25 → 10)');
+
+  const code = c1.ref_code;
+  let cc = (await as('suresh', 'select public.check_code($1,$2,$3) r', [A, code.toLowerCase(), '9833300002']))[0].r;
+  ok(cc.kind === 'referral' && cc.ok && +cc.discount === 100 && cc.from === 'Lata', 'check_code recognises a referral code for a new customer');
+  cc = (await as('suresh', 'select public.check_code($1,$2,$3) r', [A, code, '9833300001']))[0].r;
+  ok(cc.kind === 'referral' && cc.ok === false, 'check_code: own code not allowed');
+  const nb = (await mkBill('suresh', [{ name: 'Kurta', price: 1200, qty: 1, gst_rate: 5 }], { phone: '9833300002', name: 'Neha New', code }))[0];
+  const nbr = (await as('ravi', 'select * from bills where id=$1', [nb.bill_id]))[0];
+  ok(+nbr.total === 1100 && nbr.referral_of, 'new customer gets ₹100 off with the referral code');
+  ok((await pts('9833300001')).points === 310, 'the referrer gets 200 points');
+  ok((await pts('9833300002')).referred_by !== null, 'new customer is marked as referred');
+  ok(await fails('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash','9833300002',null,$3)`, [A, JSON.stringify(L1), code]), 'a referral code works only on the first bill');
+  ok(await fails('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash','9833300001',null,$3)`, [A, JSON.stringify(L1), code]), 'customers can\'t use their own code');
+  ok((await as('ravi', `select count(*)::int n from alerts where bill_id=$1`, [nb.bill_id]))[0].n === 0, 'referral discount doesn\'t raise a discount alert');
+  const ab = (await mkBill('suresh', L1, { disc: 500 }))[0];
+  ok((await as('ravi', `select count(*)::int n from alerts where bill_id=$1`, [ab.bill_id]))[0].n === 1, 'a big typed discount still raises an alert');
+  await as('ravi', `update stores set settings = settings || '{"referral":{"on":false}}'::jsonb where id=$1`, [A]);
+  ok(await fails('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash','9833300003',null,$3)`, [A, JSON.stringify(L1), code]), 'referral codes stop working when switched off');
+  const cu = (await as('suresh', `insert into customers(store_id,name,phone,points) values ($1,'Sneaky','9833300004',5000) returning points, ref_code`, [A]))[0];
+  ok(cu.points === 0 && cu.ref_code, 'new customers can\'t be created with points');
+  ok((await as('suresh', `select count(*)::int n from loyalty_moves where store_id=$1`, [A]))[0].n >= 6, 'points history is recorded');
+
+  console.log('\nStaff commission and attendance');
+  await as('ravi', `update members set commission_pct=2 where store_id=$1 and user_id=$2`, [A, U.suresh]);
+  ok(await fails('suresh', `update members set commission_pct=20 where store_id=$1 and user_id=$2`, [A, U.suresh]) ||
+     +(await as('ravi', 'select commission_pct from members where store_id=$1 and user_id=$2', [A, U.suresh]))[0].commission_pct === 2, 'staff can\'t set their own commission');
+  const c_in = (await as('suresh', 'select public.clock($1) r', [A]))[0].r;
+  const c_out = (await as('suresh', 'select public.clock($1) r', [A]))[0].r;
+  ok(c_in.state === 'in' && c_out.state === 'out', 'staff clock in and out');
+  ok((await as('suresh', 'select * from attendance')).length === 1, 'staff see their own attendance');
+  const tday2 = (await as('ravi', 'select public.store_today($1) d', [A]))[0].d;
+  ok(await fails('suresh', 'select * from public.staff_report($1,$2,$2)', [A, tday2]), 'cashiers can\'t see the staff report');
+  const rep = await as('ravi', 'select * from public.staff_report($1,$2,$2)', [A, tday2]);
+  const sr = rep.find((r) => r.user_id === U.suresh);
+  const exp = +(await as('ravi', `select round(sum(total-gst_total)*0.02,2) s from bills where store_id=$1 and created_by=$2 and cancelled_at is null and public.store_date(store_id,created_at)=$3`, [A, U.suresh, tday2]))[0].s;
+  ok(sr && sr.bills > 0 && +sr.commission === exp && sr.days === 1, `staff report: ${sr?.bills} bills, commission ₹${sr?.commission} (2% of sales before GST), 1 day present`);
+  ok(rep.length >= 3, 'report lists every member');
   await as(null, 'delete from stores where id=$1', [A]);
   ok((await as(null, 'select count(*)::int n from stock_moves')).length === 1, 'deleting a whole store still works');
 
