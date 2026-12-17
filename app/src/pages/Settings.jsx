@@ -1,4 +1,6 @@
 import Products from './Products.jsx';
+import { PackSettings } from './Packs.jsx';
+import { LANGS, getLang, setLang } from '../lib/i18n.js';
 import { useEffect, useState } from 'react';
 import { supabase, friendly } from '../lib/supabase.js';
 import { useSession, toast } from '../lib/session.jsx';
@@ -12,9 +14,11 @@ export default function Settings() {
     <>
       <h2>Settings</h2>
       <Account />
+      <Language store={store} canStore={s.can('settings')} onSaved={s.refresh} />
       {s.can('plan') && <Plan />}
       {s.can('staff') && <Staff />}
       {s.can('settings') && <Profile store={store} onSaved={s.refresh} />}
+      {s.can('settings') && <PackSettings store={store} onSaved={s.refresh} />}
       {s.can('settings') && <Loyalty store={store} onSaved={s.refresh} />}
       {s.can('settings') && <Products storeId={store.id} />}
       <button className="btn ghost" onClick={() => supabase.auth.signOut()}>Log out</button>
@@ -169,5 +173,24 @@ function Loyalty({ store, onSaved }) {
       <p className="small mut" style={{ margin: 0 }}>Find it in your Google Business Profile: choose “Ask for reviews” and copy the link. Then switch on “Ask for a Google review” in Reminders.</p>
       <button className="btn ghost" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
     </form>
+  );
+}
+
+function Language({ store, canStore, onSaved }) {
+  async function msgLang(l) {
+    const { error } = await supabase.from('stores').update({ settings: { ...(store.settings || {}), msg_lang: l } }).eq('id', store.id);
+    if (error) toast(friendly(error)); else { toast('Saved'); onSaved?.(); }
+  }
+  return (
+    <section className="card">
+      <h3>Language</h3>
+      <label>App language on this phone
+        <select value={getLang()} onChange={(e) => setLang(e.target.value)}>{LANGS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+      </label>
+      {canStore && <label>Language of WhatsApp bills
+        <select value={store.settings?.msg_lang || 'en'} onChange={(e) => msgLang(e.target.value)}>{LANGS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+      </label>}
+      <p className="small mut" style={{ margin: 0 }}>Billing, customers and the home screen are translated; other screens are still in English. Reminder and offer messages go out exactly as you write them, so write them in your customers' language.</p>
+    </section>
   );
 }

@@ -1,3 +1,4 @@
+import { t as tr, billWords } from '../lib/i18n.js';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import QRCode from 'qrcode';
@@ -7,14 +8,15 @@ import { inr, dstr, tstr, waLink } from '../lib/format.js';
 import { Back, Confirm, Loading, Icon } from '../lib/ui.jsx';
 
 export function billText(b, store) {
-  let t = `*${store.name}*\nBill #${b.bill_no} · ${dstr(b.created_at)}\n${b.customer ? 'Customer: ' + b.customer.name + (b.customer.gstin ? ' · GSTIN ' + b.customer.gstin : '') + '\n' : ''}\n`;
+  const W = billWords(store.settings?.msg_lang);
+  let t = `*${store.name}*\n${W('Bill')} #${b.bill_no} · ${dstr(b.created_at)}\n${b.customer ? W('Customer') + ': ' + b.customer.name + (b.customer.gstin ? ' · GSTIN ' + b.customer.gstin : '') + '\n' : ''}\n`;
   for (const i of b.bill_items) t += `${i.name} x${+i.qty} = ${inr(i.price * i.qty)}\n`;
-  if (+b.discount) t += `Discount: -${inr(b.discount)}\n`;
-  t += `\n*Total: ${inr(b.total)}* (${b.payment_mode}${b.payment_mode === 'Credit' && !b.paid_at ? ', pending' : ''})\nIncludes GST ${inr(b.gst_total)}${store.gstin ? ' · GSTIN ' + store.gstin : ''}\n`;
+  if (+b.discount) t += `${W('Discount')}: -${inr(b.discount)}\n`;
+  t += `\n*${W('Total')}: ${inr(b.total)}* (${b.payment_mode}${b.payment_mode === 'Credit' && !b.paid_at ? ', ' + W('pending') : ''})\n${W('Includes GST')} ${inr(b.gst_total)}${store.gstin ? ' · GSTIN ' + store.gstin : ''}\n`;
   if (+b.advance) t += `Advance paid earlier: ${inr(b.advance)} · Paid now: ${inr(b.total - b.advance)}\n`;
   if (b.payment_mode === 'Credit' && !b.paid_at && store.upi_id) t += `\nPay ${inr(b.total - b.advance)} by UPI to *${store.upi_id}*\n`;
   if (b.points_used) t += `Points used: ${b.points_used}\n`;
-  if (b.customer && store.settings?.loyalty?.on && !b.cancelled_at) t += `${b.points_earned ? `Points earned: ${b.points_earned} · ` : ''}Your points: ${b.customer.points ?? 0}\n`;
+  if (b.customer && store.settings?.loyalty?.on && !b.cancelled_at) t += `${b.points_earned ? `${W('Points earned')}: ${b.points_earned} · ` : ''}${W('Your points')}: ${b.customer.points ?? 0}\n`;
   if (b.customer?.ref_code && store.settings?.referral?.on && !b.cancelled_at) t += `\nRefer a friend: share your code *${b.customer.ref_code}*. They get ${inr(store.settings.referral.new_discount || 0)} off their first bill${store.settings.referral.referrer_points ? ` and you get ${store.settings.referral.referrer_points} points` : ''}.\n`;
   return t + '\nThank you for shopping with us!';
 }
@@ -81,8 +83,8 @@ export default function BillView() {
         <hr />
         {b.bill_items.map((i) => <div className="r" key={i.id}><span>{i.name} × {+i.qty}</span><span>{inr(i.price * i.qty)}</span></div>)}
         <hr />
-        {+b.discount > 0 && <div className="r"><span>Discount</span><span>−{inr(b.discount)}</span></div>}
-        <div className="r"><span>GST included</span><span>{inr(b.gst_total)}</span></div>
+        {+b.discount > 0 && <div className="r"><span>{tr('Discount')}</span><span>−{inr(b.discount)}</span></div>}
+        <div className="r"><span>{tr('GST included')}</span><span>{inr(b.gst_total)}</span></div>
         {+b.advance > 0 && <><div className="r"><span>Advance paid earlier</span><span>{inr(b.advance)}</span></div><div className="r"><span>Paid now</span><span>{inr(b.total - b.advance)}</span></div></>}
         <div className="r" style={{ fontWeight: 700, fontSize: 19 }}><span>Total · {b.payment_mode}</span><span>{inr(b.total)}</span></div>
         {b.payment_mode === 'Credit' && <div className="r"><span>Status</span><span>{b.paid_at ? `Paid ${dstr(b.paid_at)}${b.paid_via ? ' by ' + b.paid_via : ''}` : 'Pending'}</span></div>}
@@ -105,14 +107,14 @@ export default function BillView() {
             : <p className="small mut" style={{ margin: 0 }}>Add your UPI ID in Settings to show a payment QR here.</p>)}
         </div>
       )}
-      {due && <div className="row"><button className="btn ghost" onClick={() => paid('Cash')}>Paid in cash</button><button className="btn ghost" onClick={() => paid('UPI')}>Paid by UPI</button></div>}
+      {due && <div className="row"><button className="btn ghost" onClick={() => paid('Cash')}>{tr('Paid in cash')}</button><button className="btn ghost" onClick={() => paid('UPI')}>{tr('Paid by UPI')}</button></div>}
       {can('editBill') && !b.cancelled_at && (
         <div className="row">
-          <button className="btn ghost" onClick={() => nav(`/bill/${b.id}/edit`)}>Edit bill</button>
-          <button className="btn danger" onClick={() => setAsk(true)}>Cancel bill</button>
+          <button className="btn ghost" onClick={() => nav(`/bill/${b.id}/edit`)}>{tr('Edit bill')}</button>
+          <button className="btn danger" onClick={() => setAsk(true)}>{tr('Cancel bill')}</button>
         </div>
       )}
-      <Link className="btn" to="/bill/new">Start a new bill</Link>
+      <Link className="btn" to="/bill/new">{tr('Start a new bill')}</Link>
       {qr && <UpiQr store={store} amount={b.total - b.advance} note={`Bill ${b.bill_no}`} onClose={() => setQr(false)} />}
       {ask && <Confirm text={`Cancel bill #${b.bill_no} for ${inr(b.total)}? It stays in your records marked Cancelled, and is left out of sales.`} yes="Cancel bill" busy={busy} onYes={cancel} onNo={() => setAsk(false)} />}
     </>

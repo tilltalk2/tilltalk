@@ -1,3 +1,4 @@
+import { t as tr } from '../lib/i18n.js';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase, tenDigits, friendly } from '../lib/supabase.js';
@@ -44,10 +45,10 @@ export default function Customers() {
   return (
     <>
       <div className="row" style={{ alignItems: 'center' }}>
-        <h2 style={{ flex: 1 }}>Customers <span className="mut" style={{ fontWeight: 300, fontSize: 18 }}>{rows.length}</span></h2>
-        {can('settings') && <Link className="btn ghost" to="/customers/import">Import</Link>}
+        <h2 style={{ flex: 1 }}>{tr('Customers')} <span className="mut" style={{ fontWeight: 300, fontSize: 18 }}>{rows.length}</span></h2>
+        {can('settings') && <Link className="btn ghost" to="/customers/import">{tr('Import')}</Link>}
       </div>
-      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number" aria-label="Search customers" />
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Search name or number')} aria-label="Search customers" />
       <div className="list">
         {shown.slice(0, 200).map((c) => (
           <Link className="item" key={c.id} to={`/customers/${c.id}`}>
@@ -62,14 +63,14 @@ export default function Customers() {
         {!shown.length && <p className="empty">{rows.length ? 'No customers found.' : can('settings') ? <>No customers yet. Tap Import to bring in your old customers from Excel or your phone's contacts.</> : 'No customers yet.'}</p>}
       </div>
       <form className="card" onSubmit={add}>
-        <h3>Add a customer</h3>
+        <h3>{tr('Add a customer')}</h3>
         <div className="grid2">
-          <label>Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></label>
-          <label>Mobile<input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} inputMode="tel" required /></label>
+          <label>{tr('Name')}<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></label>
+          <label>{tr('Mobile')}<input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} inputMode="tel" required /></label>
           <label>Birthday month<select value={f.bm} onChange={(e) => setF({ ...f, bm: e.target.value })}><option value="">—</option>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
           <label>Birthday day<input value={f.bd} onChange={(e) => setF({ ...f, bd: e.target.value })} type="number" min="1" max="31" inputMode="numeric" /></label>
         </div>
-        <button className="btn ghost" disabled={busy}>Save customer</button>
+        <button className="btn ghost" disabled={busy}>{tr('Save customer')}</button>
       </form>
     </>
   );

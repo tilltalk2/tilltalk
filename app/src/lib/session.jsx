@@ -11,11 +11,20 @@ export function SessionProvider({ children }) {
 
   const load = useCallback(async (user) => {
     if (!user) { setState({ loading: false, user: null, store: null, role: null, me: null, isAdmin: false, locked: null }); return; }
-    const [{ data: mem }, { data: admin }] = await Promise.all([
+    const [{ data: mem, error: memErr }, { data: admin }] = await Promise.all([
       supabase.from('members').select('role,name,active,store:stores(*)').eq('user_id', user.id),
       supabase.rpc('is_admin'),
     ]);
-    const m = (mem || []).find((x) => x.store && x.active) || null;
+    // No connection: start with what this phone saw last time.
+    if (memErr) {
+      let cached = null; try { cached = JSON.parse(localStorage.getItem('tt_sess_' + user.id) || 'null'); } catch { /* none */ }
+      if (cached) { setState({ ...cached, loading: false, user, offline: true }); return; }
+    }
+    // Several stores (branches): use the one picked last on this phone.
+    let saved = null; try { saved = localStorage.getItem('tt_store'); } catch { /* private mode */ }
+    const usable = (mem || []).filter((x) => x.store && x.active);
+    const m = usable.find((x) => x.store.id === saved) || usable[0] || null;
+    const stores = usable.map((x) => ({ id: x.store.id, name: x.store.name, city: x.store.city, role: x.role }));
     // A membership whose store can't be read: the store is waiting for
     // approval, suspended, or this login has been switched off.
     let locked = null;
@@ -26,7 +35,9 @@ export function SessionProvider({ children }) {
     }
     let plan = null;
     if (m?.store) ({ data: plan } = await supabase.from('plans').select('*').eq('id', m.store.plan_id).maybeSingle());
-    setState({ loading: false, user, store: m?.store || null, role: m?.role || null, me: m ? { name: m.name } : null, isAdmin: !!admin, locked, plan });
+    const next = { loading: false, user, store: m?.store || null, role: m?.role || null, me: m ? { name: m.name } : null, isAdmin: !!admin, locked, plan, stores };
+    if (next.store) try { localStorage.setItem('tt_sess_' + user.id, JSON.stringify({ ...next, user: undefined })); } catch { /* full */ }
+    setState(next);
   }, []);
 
   useEffect(() => {
@@ -43,6 +54,7 @@ export function SessionProvider({ children }) {
   const value = {
     ...state,
     refresh,
+    switchStore: async (id) => { try { localStorage.setItem('tt_store', id); } catch { /* ignore */ } await refresh(); },
     can: (what) => state.role === 'owner' || (state.role === 'manager' && !['staff', 'plan'].includes(what)),
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

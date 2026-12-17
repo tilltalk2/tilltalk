@@ -7,7 +7,7 @@ import { fetchAll, logSend, DAY, startDay, daysBetween, firstName, nextBirthday,
 import { Back, Loading, Icon } from '../lib/ui.jsx';
 
 // Works out which reminders are due today from the store's own records.
-function buildOutbox({ store, rules, customers, stats, bills, sent }) {
+function buildOutbox({ store, rules, customers, stats, bills, sent, rx = [] }) {
   const now = Date.now(), today = startDay(now), out = [];
   const C = Object.fromEntries(customers.map((c) => [c.id, c]));
   const S = Object.fromEntries(stats.map((s) => [s.customer_id, s]));
@@ -37,6 +37,14 @@ function buildOutbox({ store, rules, customers, stats, bills, sent }) {
         if (age < N || age > N + 2 || sentRef.has('review|' + b.id)) continue;
         if (now - (lastMsg['review|' + cu.id] || 0) < 120 * DAY) continue;
         asked.add(cu.id); add(r, cu, b.id, { link: store.settings.review_url });
+      }
+    }
+    if (r.kind === 'eyetest' && (store.packs || []).includes('eyes')) {
+      const last = {};
+      for (const p of rx) last[p.customer_id] = Math.max(last[p.customer_id] || 0, new Date(p.tested_on).getTime());
+      for (const [cid, t] of Object.entries(last)) {
+        const cu = C[cid]; if (!cu || cu.opted_out) continue;
+        if (Math.floor((now - t) / DAY) >= N && (lastMsg['eyetest|' + cid] || 0) < t) add(r, cu, cid + ':' + startDay(t), {});
       }
     }
     if (r.kind === 'winback') for (const cu of customers) {
@@ -73,14 +81,15 @@ export default function Reminders() {
   async function load() {
     try {
       const since = new Date(Date.now() - 400 * DAY).toISOString();
-      const [rules, customers, stats, bills, sent] = await Promise.all([
+      const [rules, customers, stats, bills, sent, rx] = await Promise.all([
         supabase.from('reminder_rules').select('*').eq('store_id', store.id).then((r) => r.data || []),
         fetchAll(() => supabase.from('customers').select('id,name,phone,birth_month,birth_day,opted_out,sms_only').eq('store_id', store.id).order('id')),
         fetchAll(() => supabase.from('customer_stats').select('customer_id,last_visit').eq('store_id', store.id).order('customer_id')),
         fetchAll(() => supabase.from('bills').select('id,customer_id,total,advance,payment_mode,paid_at,cancelled_at,created_at,bill_items(name,price)').eq('store_id', store.id).is('cancelled_at', null).gte('created_at', since).order('created_at')),
         fetchAll(() => supabase.from('messages').select('kind,ref,customer_id,created_at').eq('store_id', store.id).gte('created_at', since).order('created_at')),
+        (store.packs || []).includes('eyes') ? fetchAll(() => supabase.from('prescriptions').select('customer_id,tested_on').eq('store_id', store.id).order('id')) : Promise.resolve([]),
       ]);
-      setD({ rules, customers, stats, bills, sent });
+      setD({ rules, customers, stats, bills, sent, rx });
     } catch (e) { toast(friendly(e)); setD({ error: true }); }
   }
   useEffect(() => { load(); }, [store.id]);
@@ -123,7 +132,7 @@ export default function Reminders() {
       </section>
       <h3>Automatic rules</h3>
       {can('rules')
-        ? ['thanks', 'review', 'repeat', 'winback', 'bday', 'due'].map((k) => {
+        ? ['thanks', 'review', 'repeat', 'winback', 'bday', 'due', ...((store.packs || []).includes('eyes') ? ['eyetest'] : [])].map((k) => {
           const r = d.rules.find((x) => x.kind === k) || (k === 'review' ? REVIEW_DEFAULT(store.id) : null);
           return r ? <RuleForm key={k} rule={r} onSaved={load} /> : null;
         })

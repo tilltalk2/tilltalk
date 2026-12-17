@@ -6,6 +6,7 @@ import { inr, dstr, waLink, MONTHS } from '../lib/format.js';
 import { Back, Confirm, Loading, Icon } from '../lib/ui.jsx';
 import { BillRow } from './Home.jsx';
 import { UpiQr, logManual } from './BillView.jsx';
+import { Measurements, Prescriptions } from './Packs.jsx';
 
 export default function CustomerView() {
   const { id } = useParams();
@@ -60,6 +61,8 @@ export default function CustomerView() {
         <div className="kpi"><span className="small mut">Visits</span><b>{c.s.visits || 0}</b></div>
         {+c.s.credit_due > 0 && <div className="kpi hot"><span className="small mut">Credit pending</span><b>{inr(c.s.credit_due)}</b></div>}
       </div>
+      {(store.packs || []).includes('measure') && <Measurements c={c} onSaved={load} />}
+      {(store.packs || []).includes('eyes') && <Prescriptions c={c} />}
       {(store.settings?.loyalty?.on || store.settings?.referral?.on || c.points > 0) && <Points c={c} onChange={load} />}
       {+c.s.credit_due > 0 && store.upi_id && <button className="btn" onClick={() => setQr(true)}>Collect {inr(c.s.credit_due)} by UPI QR</button>}
       {(+c.prev_visits > 0 || +c.prev_spend > 0) && <p className="small mut" style={{ margin: 0 }}>Includes history from before TillTalk: {inr(c.prev_spend)}{+c.prev_visits > 0 ? ` over ${c.prev_visits} visits` : ''}.</p>}

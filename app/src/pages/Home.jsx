@@ -1,3 +1,4 @@
+import { t as tr, getLang } from '../lib/i18n.js';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase.js';
@@ -27,6 +28,12 @@ export default function Home() {
     return () => { live = false; };
   }, [store.id]);
 
+  if (!d && !navigator.onLine) return (
+    <>
+      <p className="note">You're offline. Today's sales show here when the internet is back. You can still make bills.</p>
+      <Link className="btn" to="/bill/new"><Icon.bill /> {tr('New bill')}</Link>
+    </>
+  );
   if (!d) return <Loading />;
   if (d.error) return <p className="err">Couldn't load your sales. Check your internet and refresh.</p>;
   const ok = d.bills.filter((b) => !b.cancelled_at);
@@ -47,17 +54,17 @@ export default function Home() {
   return (
     <>
       <section>
-        <h2>{inr(sum(today))} <span className="mut" style={{ fontWeight: 300, fontSize: 18 }}>today from {today.length} bill{today.length === 1 ? '' : 's'}</span></h2>
+        <h2>{inr(sum(today))} <span className="mut" style={{ fontWeight: 300, fontSize: 18 }}>{getLang() === 'en' ? <>today from {today.length} bill{today.length === 1 ? '' : 's'}</> : `${tr('Today')} · ${today.length} ${tr('bills')}`}</span></h2>
       </section>
       <div className="card">
         <div className="bars" aria-label="Sales, last 14 days">
           {days.map((x, i) => <div key={x.s} className={i === 13 ? 'today' : ''} style={{ height: `${Math.max(1, (x.v / mx) * 100)}%` }} title={`${dstr(x.s)}: ${inr(x.v)}`} />)}
         </div>
-        <div className="bx"><span>{dstr(days[0].s)}</span><span>Sales, last 14 days</span><span>Today</span></div>
+        <div className="bx"><span>{dstr(days[0].s)}</span><span>{tr('Sales, last 14 days')}</span><span>{tr('Today')}</span></div>
       </div>
       <div className="kpis">
         <div className="kpi"><span className="small mut">{MONTHS[now.getMonth()]} so far</span><b>{inr(sum(month))}</b></div>
-        <div className="kpi"><span className="small mut">Credit pending</span><b>{inr(creditDue)}</b></div>
+        <div className="kpi"><span className="small mut">{tr('Credit pending')}</span><b>{inr(creditDue)}</b></div>
         {u && <div className="kpi"><span className="small mut">Offer messages this month</span><b>{u.mkt_used} / {u.mkt_included}</b></div>}
         {u && <div className="kpi"><span className="small mut">Bill messages this month</span><b>{u.util_used} / {u.util_included}</b></div>}
       </div>
@@ -67,23 +74,24 @@ export default function Home() {
           <span className="small mut">{d.alerts[0].text}</span>
         </Link>
       )}
-      <Link className="btn" to="/bill/new"><Icon.bill /> New bill</Link>
+      <Link className="btn" to="/bill/new"><Icon.bill /> {tr('New bill')}</Link>
       {role !== 'owner' && <Clock />}
       <div className="tools">
         {[
-          (store.packs || []).includes('jobs') && ['/orders', 'Orders' + (d.due ? ` (${d.due} due)` : '')],
-          ['/reminders', 'Reminders'],
-          ['/offers', 'Offers'],
-          ['/cash', 'Cash book'],
-          ['/stock', 'Stock' + (d.low ? ` (${d.low} low)` : '')],
-          ['/quotes', 'Quotes'],
-          can('settings') && ['/staff-report', 'Staff report'],
-          can('settings') && ['/gst', 'GST report'],
-          role === 'owner' && ['/alerts', 'Alerts'],
+          (store.packs || []).includes('jobs') && ['/orders', tr('Orders') + (d.due ? ` (${d.due} due)` : '')],
+          ['/reminders', tr('Reminders')],
+          ['/offers', tr('Offers')],
+          ['/cash', tr('Cash book')],
+          ['/stock', tr('Stock') + (d.low ? ` (${d.low} low)` : '')],
+          ['/quotes', tr('Quotes')],
+          can('settings') && ['/staff-report', tr('Staff report')],
+          can('settings') && ['/gst', tr('GST report')],
+          role === 'owner' && ['/alerts', tr('Alerts')],
+          role === 'owner' && ['/branches', tr('Branches')],
         ].filter(Boolean).map(([to, l]) => <Link key={to} className="btn ghost" to={to}>{l}</Link>)}
       </div>
       <section>
-        <h3>Recent bills</h3>
+        <h3>{tr('Recent bills')}</h3>
         <div className="list">
           {d.bills.slice(0, 8).map((b) => <BillRow key={b.id} b={b} />)}
           {!d.bills.length && <p className="empty">No bills yet. Tap New bill to make your first one.</p>}
@@ -125,6 +133,6 @@ function Clock() {
   }
   if (open === undefined) return null;
   return open
-    ? <button className="btn ghost" onClick={go} disabled={busy}>End my day (started {tstr(open.in_at)})</button>
-    : <button className="btn ghost" onClick={go} disabled={busy}>Start my day</button>;
+    ? <button className="btn ghost" onClick={go} disabled={busy}>{tr('End my day')} ({tstr(open.in_at)})</button>
+    : <button className="btn ghost" onClick={go} disabled={busy}>{tr('Start my day')}</button>;
 }

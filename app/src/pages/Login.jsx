@@ -1,3 +1,4 @@
+import { t as tr, LANGS, getLang, setLang } from '../lib/i18n.js';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase, loginEmail, tenDigits, friendly } from '../lib/supabase.js';
@@ -28,16 +29,17 @@ export default function Login() {
         <p className="mut">Billing for any kind of shop. Bills, reminders and offers go to customers on WhatsApp.</p>
       </div>
       <form className="card" onSubmit={submit}>
-        <h2>Log in</h2>
-        <label>Mobile number
+        <h2>{tr('Log in')}</h2>
+        <label>{tr('Mobile number')}
           <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="username" required />
         </label>
-        <label>Password
+        <label>{tr('Password')}
           <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required />
         </label>
         {err && <p className="err">{err}</p>}
         <button className="btn" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
-        <Link className="btn ghost" to="/register">Register a new store</Link>
+        <Link className="btn ghost" to="/register">{tr('Register a new store')}</Link>
+        <select value={getLang()} onChange={(e) => setLang(e.target.value)} aria-label="Language">{LANGS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         <p className="small mut" style={{ margin: 0 }}>Staff log in with their own mobile number. Forgot your password? Store owners: contact TillTalk support. Staff: ask your store owner to reset it.</p>
       </form>
     </div>

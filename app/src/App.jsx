@@ -1,4 +1,5 @@
-import { Routes, Route, NavLink, Navigate, Link } from 'react-router-dom';
+import { t as tr } from './lib/i18n.js';
+import { Routes, Route, NavLink, Navigate, Link, useNavigate } from 'react-router-dom';
 import { useSession } from './lib/session.jsx';
 import { Icon } from './lib/ui.jsx';
 import { supabase, mobileFromEmail } from './lib/supabase.js';
@@ -19,11 +20,14 @@ import Alerts from './pages/Alerts.jsx';
 import ImportCustomers from './pages/ImportCustomers.jsx';
 import Stock, { StockItem, NewPurchase, PurchaseView } from './pages/Stock.jsx';
 import GstReport from './pages/GstReport.jsx';
+import Branches from './pages/Branches.jsx';
+import OfflineBar from './lib/OfflineBar.jsx';
 import Quotes, { QuoteView } from './pages/Quotes.jsx';
 import StaffReport from './pages/StaffReport.jsx';
 
 export default function App() {
   const s = useSession();
+  const nav = useNavigate();
   if (s.loading) return <div className="center"><p className="mut">Loading TillTalk…</p></div>;
 
   if (!s.user) {
@@ -51,7 +55,7 @@ export default function App() {
             <p className="small mut" style={{ margin: 0 }}>Store owners: please contact TillTalk support. Staff: please ask your store owner.</p>
           </>}
           <button className="btn" onClick={() => s.refresh()}>Check again</button>
-          <button className="btn ghost" onClick={() => supabase.auth.signOut()}>Log out</button>
+          <button className="btn ghost" onClick={() => supabase.auth.signOut()}>{tr('Log out')}</button>
         </div>
       </div>
     );
@@ -65,7 +69,7 @@ export default function App() {
           <p className="mut" style={{ margin: 0 }}>You're logged in as {s.user.email}, but this login isn't a TillTalk admin, and it isn't linked to a store.</p>
           <p className="small mut" style={{ margin: 0 }}>Add it to the platform_admins table in Supabase (see SETUP.md, step 4), then tap Check again.</p>
           <button className="btn" onClick={() => s.refresh()}>Check again</button>
-          <button className="btn ghost" onClick={() => supabase.auth.signOut()}>Log out</button>
+          <button className="btn ghost" onClick={() => supabase.auth.signOut()}>{tr('Log out')}</button>
         </div>
       </div>
     );
@@ -80,10 +84,15 @@ export default function App() {
   }
   return (
     <>
+      <OfflineBar />
       <header className="top">
         <div className="grow">
           <div className="small mut">{s.me?.name || 'You'} · {s.role === 'owner' ? 'Owner' : s.role === 'manager' ? 'Manager' : 'Cashier'}</div>
-          <h1>{s.store.name}</h1>
+          {s.stores?.length > 1
+            ? <select className="storepick" value={s.store.id} aria-label="Switch branch" onChange={(e) => { s.switchStore(e.target.value); nav('/'); }}>
+                {s.stores.map((x) => <option key={x.id} value={x.id}>{x.name}{x.city ? ` (${x.city})` : ''}</option>)}
+              </select>
+            : <h1>{s.store.name}</h1>}
         </div>
         {s.isAdmin && <Link className="btn ghost fixed" to="/admin">Admin</Link>}
       </header>
@@ -101,6 +110,7 @@ export default function App() {
           <Route path="/stock/purchase/new" element={s.can('settings') ? <NewPurchase /> : <Navigate to="/stock" />} />
           <Route path="/stock/purchase/:id" element={s.can('settings') ? <PurchaseView /> : <Navigate to="/stock" />} />
           <Route path="/quotes" element={<Quotes />} />
+          <Route path="/branches" element={s.role === 'owner' ? <Branches /> : <Navigate to="/" />} />
           <Route path="/quotes/:id" element={<QuoteView />} />
           <Route path="/staff-report" element={s.can('settings') ? <StaffReport /> : <Navigate to="/" />} />
           <Route path="/gst" element={s.can('settings') ? <GstReport /> : <Navigate to="/" />} />
@@ -117,10 +127,10 @@ export default function App() {
         </Routes>
       </main>
       <nav className="tabs">
-        <NavLink to="/" end><Icon.home /><span>Home</span></NavLink>
-        <NavLink to="/bill/new"><Icon.bill /><span>New bill</span></NavLink>
-        <NavLink to="/customers"><Icon.cust /><span>Customers</span></NavLink>
-        <NavLink to="/settings"><Icon.gear /><span>Settings</span></NavLink>
+        <NavLink to="/" end><Icon.home /><span>{tr('Home')}</span></NavLink>
+        <NavLink to="/bill/new"><Icon.bill /><span>{tr('New bill')}</span></NavLink>
+        <NavLink to="/customers"><Icon.cust /><span>{tr('Customers')}</span></NavLink>
+        <NavLink to="/settings"><Icon.gear /><span>{tr('Settings')}</span></NavLink>
       </nav>
     </>
   );

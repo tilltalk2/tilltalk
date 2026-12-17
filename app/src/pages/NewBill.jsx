@@ -1,3 +1,4 @@
+import { t as tr } from '../lib/i18n.js';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase, tenDigits, friendly } from '../lib/supabase.js';
@@ -6,6 +7,8 @@ import { inr, GST_RATES } from '../lib/format.js';
 import { Loading } from '../lib/ui.jsx';
 import { ORDER_GST } from './Orders.jsx';
 import Scanner from '../lib/Scanner.jsx';
+import { GoldItem } from './Packs.jsx';
+import { newRef, enqueue, isNetErr, saveProducts, loadProducts } from '../lib/offline.js';
 
 // Make a new bill, or edit one (/bill/:id/edit, owner/manager only).
 export default function NewBill() {
@@ -35,9 +38,14 @@ export default function NewBill() {
   const [err, setErr] = useState('');
   const [find, setFind] = useState('');
   const [scan, setScan] = useState(false);
+  const [gold, setGold] = useState(false);
+  const [ref] = useState(newRef);
 
   useEffect(() => {
-    supabase.from('products').select('*').eq('store_id', store.id).eq('active', true).order('name').then(({ data }) => setProducts(data || []));
+    supabase.from('products').select('*').eq('store_id', store.id).eq('active', true).order('name').then(({ data, error }) => {
+      if (error) { setProducts(loadProducts(store.id) || []); return; }
+      setProducts(data || []); saveProducts(store.id, data || []);
+    });
   }, [store.id]);
 
   // Load the bill being edited
@@ -168,12 +176,20 @@ export default function NewBill() {
       nav(`/quotes/${data[0].quote_id}`, { replace: true });
       return;
     }
-    const { data, error } = await supabase.rpc('create_bill', {
+    const args = {
       p_store: store.id, p_items: items, p_discount: t.d, p_mode: mode,
       p_customer_phone: p || null, p_customer_name: name || null, p_offer_code: code.trim() || null,
       p_job: job ? job.id : null, p_quote: quote ? quote.id : null, p_redeem: t.pts,
-    });
+      p_client_ref: ref, p_made_at: new Date().toISOString(),
+    };
+    const { data, error } = navigator.onLine ? await supabase.rpc('create_bill', args) : { error: new Error('Failed to fetch') };
     setBusy(false);
+    if (error && isNetErr(error)) {
+      enqueue(args, { total: t.total, name: name || '', phone: p });
+      toast('No internet: bill saved on this phone. It will be sent when you\'re back online.');
+      nav('/', { replace: true });
+      return;
+    }
     if (error) { setErr(friendly(error)); return; }
     toast(`Bill #${data[0].bill_no} saved`);
     nav(`/bill/${data[0].bill_id}`, { replace: true });
@@ -182,24 +198,25 @@ export default function NewBill() {
   if (!products) return <Loading />;
   return (
     <>
+      {gold && <GoldItem store={store} onAdd={(it) => setCart((c) => [...c, it])} onClose={() => setGold(false)} />}
       {scan && <Scanner keepOpen title="Scan items" onCode={onScan} onClose={() => setScan(false)} />}
       <h2>{editId ? 'Edit bill' : job ? `Bill order #${job.job_no}` : quoteMode ? 'New quote' : quote ? `Bill quote #${quote.quote_no}` : 'New bill'}</h2>
       {quoteMode && <p className="note">A quote doesn't count as a sale. Send it to the customer, and turn it into a bill when they buy.</p>}
       {job && +job.advance > 0 && <p className="note">Advance of {inr(job.advance)} already paid, so collect {inr(Math.max(0, t.total - job.advance))} now.</p>}
       <div className="grid2">
-        <label>Customer mobile<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="Leave empty for walk-in" autoComplete="off" /></label>
-        <label>Name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Customer name" /></label>
+        <label>{tr('Customer mobile')}<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder={tr('Leave empty for walk-in')} autoComplete="off" /></label>
+        <label>{tr('Name')}<input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr('Customer name')} /></label>
       </div>
       {found && <p className="small mut" style={{ margin: '-8px 0 0' }}>
-        {found.isNew ? 'New customer: they\'ll be saved with this bill.'
+        {found.isNew ? tr("New customer: they'll be saved with this bill.")
           : `Returning customer · ${found.stats?.visits || 0} visits · spent ${inr(found.stats?.spent || 0)}${+found.stats?.credit_due ? ` · ${inr(found.stats.credit_due)} credit pending` : ''}${loy ? ` · ${found.points || 0} points` : ''}`}
       </p>}
 
       <section style={{ display: 'grid', gap: 8 }}>
-        <h3>Tap to add</h3>
+        <h3>{tr('Tap to add')}</h3>
         {products.length > 0 && <form className="row" onSubmit={findEnter} style={{ gap: 8 }}>
-          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search, or use a barcode scanner" aria-label="Search products or type a barcode" autoComplete="off" style={{ flex: 1 }} />
-          <button type="button" className="btn ghost" onClick={() => setScan(true)}>Scan</button>
+          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder={tr('Search, or use a barcode scanner')} aria-label="Search products or type a barcode" autoComplete="off" style={{ flex: 1 }} />
+          <button type="button" className="btn ghost" onClick={() => setScan(true)}>{tr('Scan')}</button>
         </form>}
         <div className="chips">
           {shown.slice(0, 60).map((p) => {
@@ -211,11 +228,12 @@ export default function NewBill() {
           {!products.length && <span className="small mut">Add your products in Settings.</span>}
         </div>
         <form className="row3" onSubmit={addCustom}>
-          <input value={custom.n} onChange={(e) => setCustom({ ...custom, n: e.target.value })} placeholder="Other item" aria-label="Item name" required />
-          <input value={custom.p} onChange={(e) => setCustom({ ...custom, p: e.target.value })} type="number" step="0.01" min="0" inputMode="decimal" placeholder="Price" aria-label="Price incl. GST" required />
+          <input value={custom.n} onChange={(e) => setCustom({ ...custom, n: e.target.value })} placeholder={tr('Other item')} aria-label="Item name" required />
+          <input value={custom.p} onChange={(e) => setCustom({ ...custom, p: e.target.value })} type="number" step="0.01" min="0" inputMode="decimal" placeholder={tr('Price')} aria-label="Price incl. GST" required />
           <select value={custom.g} onChange={(e) => setCustom({ ...custom, g: e.target.value })} aria-label="GST rate">{GST_RATES.map((g) => <option key={g} value={g}>{g}%</option>)}</select>
-          <button className="btn ghost">Add</button>
+          <button className="btn ghost">{tr('Add')}</button>
         </form>
+        {(store.packs || []).includes('gold') && <button className="btn ghost" onClick={() => setGold(true)}>Gold item or old-gold exchange</button>}
       </section>
 
       <div className="cart">
@@ -226,12 +244,12 @@ export default function NewBill() {
             <b>{inr(i.price * i.qty)}</b>
           </div>
         ))}
-        {!cart.length && <p className="empty">No items yet.</p>}
+        {!cart.length && <p className="empty">{tr('No items yet.')}</p>}
       </div>
 
       <div className="grid2">
-        <label>Discount (₹)<input value={disc} onChange={(e) => setDisc(e.target.value)} type="number" min="0" inputMode="decimal" /></label>
-        {!editId && !quoteMode && <label>Offer or referral code<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Optional" autoComplete="off" />
+        <label>{tr('Discount (₹)')}<input value={disc} onChange={(e) => setDisc(e.target.value)} type="number" min="0" inputMode="decimal" /></label>
+        {!editId && !quoteMode && <label>{tr('Offer or referral code')}<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder={tr('Optional')} autoComplete="off" />
           {codeInfo && <span className="small" style={{ color: codeInfo.kind === 'offer' || codeInfo.ok ? 'var(--good)' : 'var(--warn)' }}>
             {codeInfo.kind === 'offer' ? `Offer: ${codeInfo.name}` : codeInfo.kind === 'referral' ? (codeInfo.ok ? `Referred by ${codeInfo.from}: ${inr(codeInfo.discount)} off` : codeInfo.why) : codeInfo.why || 'No offer or referral with this code'}
           </span>}
@@ -241,18 +259,18 @@ export default function NewBill() {
           <label className="sw"><input type="checkbox" checked={usePts} onChange={(e) => setUsePts(e.target.checked)} /> Use {found.points} points ({inr(found.points * loy.val)} off)</label>
         )}
         <div style={{ display: 'grid', gap: 4 }}>
-          {!quoteMode && <span className="small mut">Payment</span>}
-          {!quoteMode && <div className="seg">{['Cash', 'UPI', 'Card', 'Credit'].map((m) => <button key={m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{m}</button>)}</div>}
+          {!quoteMode && <span className="small mut">{tr('Payment')}</span>}
+          {!quoteMode && <div className="seg">{['Cash', 'UPI', 'Card', 'Credit'].map((m) => <button key={m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{tr(m)}</button>)}</div>}
         </div>
       </div>
       {err && <p className="err">{err}</p>}
       <div className="total">
         <div>
-          <div className="small mut">{t.off ? `After ${inr(t.off)} off${t.pts ? ` (${t.pts} points)` : ''} · ` : ''}incl. GST {inr(t.gst)}</div>
+          <div className="small mut">{t.off ? `After ${inr(t.off)} off${t.pts ? ` (${t.pts} points)` : ''} · ` : ''}{tr('incl. GST')} {inr(t.gst)}</div>
           {loy && !editId && !quoteMode && tenDigits(phone).length === 10 && <div className="small mut">Earns {Math.floor(t.total / loy.per)} points</div>}
           <div className="big">{inr(t.total)}</div>
         </div>
-        <button className="btn" onClick={save} disabled={!cart.length || busy}>{busy ? 'Saving…' : editId ? 'Save changes' : quoteMode ? 'Save quote' : 'Save bill'}</button>
+        <button className="btn" onClick={save} disabled={!cart.length || busy}>{busy ? tr('Saving…') : editId ? 'Save changes' : quoteMode ? 'Save quote' : tr('Save bill')}</button>
       </div>
     </>
   );
