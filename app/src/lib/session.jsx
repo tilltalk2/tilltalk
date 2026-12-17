@@ -7,16 +7,18 @@ export const useSession = () => useContext(Ctx);
 // Loads who is signed in, which store they belong to, their role,
 // and whether they are a TillTalk admin.
 export function SessionProvider({ children }) {
-  const [state, setState] = useState({ loading: true, user: null, store: null, role: null, me: null, isAdmin: false });
+  const [state, setState] = useState({ loading: true, user: null, store: null, role: null, me: null, isAdmin: false, locked: false });
 
   const load = useCallback(async (user) => {
-    if (!user) { setState({ loading: false, user: null, store: null, role: null, me: null, isAdmin: false }); return; }
+    if (!user) { setState({ loading: false, user: null, store: null, role: null, me: null, isAdmin: false, locked: false }); return; }
     const [{ data: mem }, { data: admin }] = await Promise.all([
-      supabase.from('members').select('role,name,active,store:stores(*)').eq('user_id', user.id).eq('active', true),
+      supabase.from('members').select('role,name,active,store:stores(*)').eq('user_id', user.id),
       supabase.rpc('is_admin'),
     ]);
-    const m = (mem || []).find((x) => x.store) || null;
-    setState({ loading: false, user, store: m?.store || null, role: m?.role || null, me: m ? { name: m.name } : null, isAdmin: !!admin });
+    const m = (mem || []).find((x) => x.store && x.active) || null;
+    // A membership whose store can't be read means the store is suspended.
+    const locked = !m && (mem || []).length > 0;
+    setState({ loading: false, user, store: m?.store || null, role: m?.role || null, me: m ? { name: m.name } : null, isAdmin: !!admin, locked });
   }, []);
 
   useEffect(() => {

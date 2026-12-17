@@ -24,6 +24,19 @@ export default function App() {
       </Routes>
     );
   }
+  if (s.locked && !s.isAdmin) {
+    return (
+      <div className="center">
+        <div className="card" style={{ maxWidth: 440, textAlign: 'left' }}>
+          <h2>Account on hold</h2>
+          <p className="mut" style={{ margin: 0 }}>This store's TillTalk account is suspended or this login has been switched off, so it can't be used right now. Your data is safe.</p>
+          <p className="small mut" style={{ margin: 0 }}>Store owners: please contact TillTalk support. Staff: please ask your store owner.</p>
+          <button className="btn" onClick={() => s.refresh()}>Check again</button>
+          <button className="btn ghost" onClick={() => supabase.auth.signOut()}>Log out</button>
+        </div>
+      </div>
+    );
+  }
   if (!s.store && !s.isAdmin && !mobileFromEmail(s.user.email)) {
     // Signed in with an email (meant for the TillTalk admin) but no admin rights.
     return (
