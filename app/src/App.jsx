@@ -21,6 +21,7 @@ import ImportCustomers from './pages/ImportCustomers.jsx';
 import Stock, { StockItem, NewPurchase, PurchaseView } from './pages/Stock.jsx';
 import GstReport from './pages/GstReport.jsx';
 import Branches from './pages/Branches.jsx';
+import Pay from './pages/Pay.jsx';
 import OfflineBar from './lib/OfflineBar.jsx';
 import { LANGS, langChosen, setLang } from './lib/i18n.js';
 import { useState } from 'react';
@@ -47,6 +48,7 @@ import StaffReport from './pages/StaffReport.jsx';
 export default function App() {
   const s = useSession();
   const nav = useNavigate();
+  if (location.pathname === '/pay') return <Pay />;
   if (s.loading) return <div className="center"><p className="mut">Loading TillTalk…</p></div>;
 
   if (!s.user) {

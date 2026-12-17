@@ -65,5 +65,5 @@ export const RULES = {
   bday:    { title: 'Birthday wishes', unit: 'day(s) before the birthday', cat: 'mkt', vars: '{name}, {store}' },
   eyetest: { title: 'Yearly eye-test reminder', unit: 'days after their last eye test', cat: 'util', vars: '{name}, {store}' },
   review:  { title: 'Ask for a Google review', unit: 'day(s) after a purchase (once every 4 months per customer)', cat: 'util', vars: '{name}, {store}, {link}' },
-  due:     { title: 'Payment due (credit / udhaar)', unit: 'days, repeating, while a credit bill is unpaid', cat: 'util', vars: '{name}, {store}, {amount}, {date}, {upi}' },
+  due:     { title: 'Payment due (credit / udhaar)', unit: 'days, repeating, while a credit bill is unpaid', cat: 'util', vars: '{name}, {store}, {amount}, {date}, {upi}, {paylink} (a UPI payment link is added at the end if you leave {paylink} out)' },
 };

@@ -192,7 +192,7 @@ export default function NewBill() {
     }
     if (error) { setErr(friendly(error)); return; }
     toast(`Bill #${data[0].bill_no} saved`);
-    nav(`/bill/${data[0].bill_id}`, { replace: true });
+    nav(`/bill/${data[0].bill_id}${mode === 'UPI' && store.upi_id ? '?qr=1' : ''}`, { replace: true });
   }
 
   if (!products) return <Loading />;

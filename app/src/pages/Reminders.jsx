@@ -5,6 +5,7 @@ import { useSession, toast } from '../lib/session.jsx';
 import { inr, dstr, fill, waLink } from '../lib/format.js';
 import { fetchAll, logSend, DAY, startDay, daysBetween, firstName, nextBirthday, buyingCycles, RULES } from '../lib/data.js';
 import { Back, Loading, Icon } from '../lib/ui.jsx';
+import { payLink } from './BillView.jsx';
 
 // Works out which reminders are due today from the store's own records.
 function buildOutbox({ store, rules, customers, stats, bills, sent, rx = [] }) {
@@ -62,7 +63,12 @@ function buildOutbox({ store, rules, customers, stats, bills, sent, rx = [] }) {
       const cu = C[b.customer_id]; if (!cu) continue;
       const age = Math.floor((now - new Date(b.created_at)) / DAY); if (age < N) continue;
       const ref = b.id + ':' + Math.floor(age / Math.max(N, 1));
-      if (!sentRef.has('due|' + ref)) add(r, cu, ref, { amount: inr(b.total - b.advance), date: dstr(b.created_at) });
+      if (!sentRef.has('due|' + ref)) {
+        const link = payLink(store, b.total - b.advance, b.bill_no ? `Bill ${b.bill_no}` : 'Payment');
+        add(r, cu, ref, { amount: inr(b.total - b.advance), date: dstr(b.created_at), paylink: link });
+        const o = out[out.length - 1];
+        if (link && !r.message.includes('{paylink}')) o.text += `\nPay by UPI: ${link}`;
+      }
     }
     if (r.kind === 'repeat') for (const cu of customers) {
       if (cu.opted_out || !cycles[cu.id]) continue;
@@ -85,7 +91,7 @@ export default function Reminders() {
         supabase.from('reminder_rules').select('*').eq('store_id', store.id).then((r) => r.data || []),
         fetchAll(() => supabase.from('customers').select('id,name,phone,birth_month,birth_day,opted_out,sms_only').eq('store_id', store.id).order('id')),
         fetchAll(() => supabase.from('customer_stats').select('customer_id,last_visit').eq('store_id', store.id).order('customer_id')),
-        fetchAll(() => supabase.from('bills').select('id,customer_id,total,advance,payment_mode,paid_at,cancelled_at,created_at,bill_items(name,price)').eq('store_id', store.id).is('cancelled_at', null).gte('created_at', since).order('created_at')),
+        fetchAll(() => supabase.from('bills').select('id,bill_no,customer_id,total,advance,payment_mode,paid_at,cancelled_at,created_at,bill_items(name,price)').eq('store_id', store.id).is('cancelled_at', null).gte('created_at', since).order('created_at')),
         fetchAll(() => supabase.from('messages').select('kind,ref,customer_id,created_at').eq('store_id', store.id).gte('created_at', since).order('created_at')),
         (store.packs || []).includes('eyes') ? fetchAll(() => supabase.from('prescriptions').select('customer_id,tested_on').eq('store_id', store.id).order('id')) : Promise.resolve([]),
       ]);

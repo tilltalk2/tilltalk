@@ -15,7 +15,7 @@ export default function Home() {
     (async () => {
       const since = new Date(startOfDay() - 40 * 864e5).toISOString();
       const [recent, credit, usage, alerts, due, stock] = await Promise.all([
-        supabase.from('bills').select('id,bill_no,total,advance,payment_mode,paid_at,cancelled_at,created_at,customer:customers!bills_customer_id_fkey(name)')
+        supabase.from('bills').select('id,bill_no,total,advance,payment_mode,paid_at,cancelled_at,created_at,upi_confirmed_at,customer:customers!bills_customer_id_fkey(name)')
           .eq('store_id', store.id).gte('created_at', since).order('created_at', { ascending: false }),
         supabase.from('bills').select('total,advance').eq('store_id', store.id).eq('payment_mode', 'Credit').is('paid_at', null).is('cancelled_at', null),
         supabase.rpc('store_usage', { p_store: store.id }),
@@ -68,6 +68,11 @@ export default function Home() {
         {u && <div className="kpi"><span className="small mut">Offer messages this month</span><b>{u.mkt_used} / {u.mkt_included}</b></div>}
         {u && <div className="kpi"><span className="small mut">Bill messages this month</span><b>{u.util_used} / {u.util_included}</b></div>}
       </div>
+      {(() => { const w = ok.filter((b) => b.payment_mode === 'UPI' && !b.upi_confirmed_at); return w.length > 0 && (
+        <Link className="card" to={`/bill/${w[0].id}`} style={{ textDecoration: 'none', color: 'inherit', borderColor: 'var(--warn)' }}>
+          <b style={{ color: 'var(--warn)' }}>{w.length} UPI bill{w.length === 1 ? '' : 's'} waiting for payment confirmation</b>
+          <span className="small mut">#{w[0].bill_no} · {inr(w[0].total)}. Tap to confirm once the money arrives.</span>
+        </Link>); })()}
       {d.alerts.length > 0 && (
         <Link className="card" to="/alerts" style={{ textDecoration: 'none', color: 'inherit', borderColor: 'var(--acc)' }}>
           <b style={{ color: 'var(--acc)' }}>{d.alerts.length} new alert{d.alerts.length === 1 ? '' : 's'}</b>
@@ -104,6 +109,7 @@ export default function Home() {
 export function BillRow({ b }) {
   const tag = b.cancelled_at ? <span className="tag due">Cancelled</span>
     : b.payment_mode === 'Credit' ? <span className={'tag ' + (b.paid_at ? 'ok' : 'due')}>{b.paid_at ? 'Paid' : 'Credit'}</span>
+    : b.payment_mode === 'UPI' && !b.upi_confirmed_at ? <span className="tag due">UPI to confirm</span>
     : <span className="tag">{b.payment_mode}</span>;
   return (
     <Link className="item" to={`/bill/${b.id}`}>
