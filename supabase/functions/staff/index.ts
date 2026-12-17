@@ -18,18 +18,37 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-function secretKey(): string {
+// Server keys Supabase gives every function: the new secret keys
+// (SUPABASE_SECRET_KEYS, a JSON dictionary) and the legacy service_role key.
+function candidateKeys(): string[] {
+  const out: string[] = [];
   try {
     const keys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}');
-    const k = keys.default || Object.values(keys)[0];
-    if (k) return k as string;
-  } catch { /* fall back below */ }
-  return Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    if (keys.default) out.push(keys.default);
+    for (const v of Object.values(keys)) if (typeof v === 'string' && !out.includes(v)) out.push(v);
+  } catch { /* none */ }
+  const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (legacy && !out.includes(legacy)) out.push(legacy);
+  return out;
 }
+const URL_ = Deno.env.get('SUPABASE_URL')!;
+const mk = (key: string) => createClient(URL_, key, { auth: { persistSession: false, autoRefreshToken: false } });
 
-const admin = createClient(Deno.env.get('SUPABASE_URL')!, secretKey(), {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
+// Use the first key that really has server access (it can read the members table).
+let adminClient: ReturnType<typeof mk> | null = null;
+let keyReport: { source: string; ok: boolean; error?: string }[] = [];
+async function getAdmin() {
+  if (adminClient) return adminClient;
+  keyReport = [];
+  const keys = candidateKeys();
+  for (const [i, key] of keys.entries()) {
+    const c = mk(key);
+    const { error } = await c.from('members').select('user_id', { head: true, count: 'exact' }).limit(1);
+    keyReport.push({ source: key.startsWith('sb_secret_') ? `secret key #${i + 1}` : 'legacy service_role key', ok: !error, error: error?.message });
+    if (!error) { adminClient = c; return c; }
+  }
+  throw new Error('No working server key: ' + JSON.stringify(keyReport) + ` (found ${keys.length} keys)`);
+}
 
 // 8-character temporary password without look-alike characters.
 function tempPassword(): string {
@@ -43,6 +62,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405);
   try {
+    const admin = await getAdmin();
     const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
     const { data: auth, error: authErr } = await admin.auth.getUser(token);
     const user = auth?.user;
