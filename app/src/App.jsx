@@ -1,6 +1,7 @@
 import { Routes, Route, NavLink, Navigate, Link } from 'react-router-dom';
 import { useSession } from './lib/session.jsx';
 import { Icon } from './lib/ui.jsx';
+import { supabase, mobileFromEmail } from './lib/supabase.js';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import Home from './pages/Home.jsx';
@@ -21,6 +22,20 @@ export default function App() {
         <Route path="/register" element={<Register />} />
         <Route path="*" element={<Login />} />
       </Routes>
+    );
+  }
+  if (!s.store && !s.isAdmin && !mobileFromEmail(s.user.email)) {
+    // Signed in with an email (meant for the TillTalk admin) but no admin rights.
+    return (
+      <div className="center">
+        <div className="card" style={{ maxWidth: 440, textAlign: 'left' }}>
+          <h2>No admin access yet</h2>
+          <p className="mut" style={{ margin: 0 }}>You're logged in as {s.user.email}, but this login isn't a TillTalk admin, and it isn't linked to a store.</p>
+          <p className="small mut" style={{ margin: 0 }}>Add it to the platform_admins table in Supabase (see SETUP.md, step 4), then tap Check again.</p>
+          <button className="btn" onClick={() => s.refresh()}>Check again</button>
+          <button className="btn ghost" onClick={() => supabase.auth.signOut()}>Log out</button>
+        </div>
+      </div>
     );
   }
   if (!s.store) {
