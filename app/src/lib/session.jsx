@@ -24,7 +24,9 @@ export function SessionProvider({ children }) {
       const x = (ms || [])[0];
       locked = x ? { name: x.store_name, why: !x.login_active ? 'blocked' : x.status === 'pending' ? 'pending' : 'suspended' } : { why: 'suspended' };
     }
-    setState({ loading: false, user, store: m?.store || null, role: m?.role || null, me: m ? { name: m.name } : null, isAdmin: !!admin, locked });
+    let plan = null;
+    if (m?.store) ({ data: plan } = await supabase.from('plans').select('*').eq('id', m.store.plan_id).maybeSingle());
+    setState({ loading: false, user, store: m?.store || null, role: m?.role || null, me: m ? { name: m.name } : null, isAdmin: !!admin, locked, plan });
   }, []);
 
   useEffect(() => {

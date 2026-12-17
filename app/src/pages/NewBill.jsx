@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase, tenDigits, friendly } from '../lib/supabase.js';
 import { useSession, toast } from '../lib/session.jsx';
 import { inr, GST_RATES } from '../lib/format.js';
 import { Loading } from '../lib/ui.jsx';
+import { ORDER_GST } from './Orders.jsx';
 
 // Make a new bill, or edit one (/bill/:id/edit, owner/manager only).
 export default function NewBill() {
   const { store } = useSession();
   const { id: editId } = useParams();
+  const [qs] = useSearchParams();
+  const jobId = !editId ? qs.get('job') : null;
+  const [job, setJob] = useState(null);
   const nav = useNavigate();
   const [products, setProducts] = useState(null);
   const [cart, setCart] = useState([]);
@@ -37,6 +41,17 @@ export default function NewBill() {
       if (data.customer) { setPhone(data.customer.phone); setName(data.customer.name); }
     });
   }, [editId]);
+
+  // Bill an order: one line for the order, advance noted
+  useEffect(() => {
+    if (!jobId) return;
+    supabase.from('jobs').select('*, customer:customers(name,phone)').eq('id', jobId).maybeSingle().then(({ data }) => {
+      if (!data) return;
+      setJob(data);
+      setCart([{ name: `Order #${data.job_no}: ${data.title}`, price: +data.total, qty: 1, gst_rate: ORDER_GST[store.type] ?? 5 }]);
+      if (data.customer) { setPhone(data.customer.phone); setName(data.customer.name); }
+    });
+  }, [jobId]);
 
   // Look up the customer as the mobile number is typed
   useEffect(() => {
@@ -95,6 +110,7 @@ export default function NewBill() {
     const { data, error } = await supabase.rpc('create_bill', {
       p_store: store.id, p_items: items, p_discount: t.d, p_mode: mode,
       p_customer_phone: p || null, p_customer_name: name || null, p_offer_code: code.trim() || null,
+      p_job: job ? job.id : null,
     });
     setBusy(false);
     if (error) { setErr(friendly(error)); return; }
@@ -105,7 +121,8 @@ export default function NewBill() {
   if (!products) return <Loading />;
   return (
     <>
-      <h2>{editId ? 'Edit bill' : 'New bill'}</h2>
+      <h2>{editId ? 'Edit bill' : job ? `Bill order #${job.job_no}` : 'New bill'}</h2>
+      {job && +job.advance > 0 && <p className="note">Advance of {inr(job.advance)} already paid, so collect {inr(Math.max(0, t.total - job.advance))} now.</p>}
       <div className="grid2">
         <label>Customer mobile<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="Leave empty for walk-in" autoComplete="off" /></label>
         <label>Name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Customer name" /></label>

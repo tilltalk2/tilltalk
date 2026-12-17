@@ -11,6 +11,11 @@ import Customers from './pages/Customers.jsx';
 import CustomerView from './pages/CustomerView.jsx';
 import Settings from './pages/Settings.jsx';
 import Admin from './pages/Admin.jsx';
+import Reminders from './pages/Reminders.jsx';
+import Offers, { OfferView } from './pages/Offers.jsx';
+import Orders, { OrderView } from './pages/Orders.jsx';
+import CashBook from './pages/CashBook.jsx';
+import Alerts from './pages/Alerts.jsx';
 
 export default function App() {
   const s = useSession();
@@ -86,6 +91,13 @@ export default function App() {
           <Route path="/customers" element={<Customers />} />
           <Route path="/customers/:id" element={<CustomerView />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/reminders" element={<Reminders />} />
+          <Route path="/offers" element={<Offers />} />
+          <Route path="/offers/:id" element={<OfferView />} />
+          <Route path="/orders" element={<Orders />} />
+          <Route path="/orders/:id" element={<OrderView />} />
+          <Route path="/cash" element={<CashBook />} />
+          <Route path="/alerts" element={s.role === 'owner' ? <Alerts /> : <Navigate to="/" />} />
           <Route path="/admin" element={s.isAdmin ? <Admin /> : <Navigate to="/" />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>

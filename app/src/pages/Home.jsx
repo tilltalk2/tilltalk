@@ -6,20 +6,22 @@ import { inr, dstr, tstr, ago, startOfDay, MONTHS } from '../lib/format.js';
 import { Icon, Loading } from '../lib/ui.jsx';
 
 export default function Home() {
-  const { store } = useSession();
+  const { store, role } = useSession();
   const [d, setD] = useState(null);
 
   useEffect(() => {
     let live = true;
     (async () => {
       const since = new Date(startOfDay() - 40 * 864e5).toISOString();
-      const [recent, credit, usage] = await Promise.all([
+      const [recent, credit, usage, alerts, due] = await Promise.all([
         supabase.from('bills').select('id,bill_no,total,advance,payment_mode,paid_at,cancelled_at,created_at,customer:customers(name)')
           .eq('store_id', store.id).gte('created_at', since).order('created_at', { ascending: false }),
         supabase.from('bills').select('total,advance').eq('store_id', store.id).eq('payment_mode', 'Credit').is('paid_at', null).is('cancelled_at', null),
         supabase.rpc('store_usage', { p_store: store.id }),
+        role === 'owner' ? supabase.from('alerts').select('id,text').eq('store_id', store.id).is('read_at', null).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+        (store.packs || []).includes('jobs') ? supabase.from('jobs').select('id', { count: 'exact', head: true }).eq('store_id', store.id).in('status', ['Received', 'In progress']).lte('due_on', new Date().toISOString().slice(0, 10)) : Promise.resolve({ count: 0 }),
       ]);
-      if (live) setD({ bills: recent.data || [], credit: credit.data || [], usage: usage.data?.[0] || null, error: recent.error });
+      if (live) setD({ bills: recent.data || [], credit: credit.data || [], usage: usage.data?.[0] || null, alerts: alerts.data || [], due: due.count || 0, error: recent.error });
     })();
     return () => { live = false; };
   }, [store.id]);
@@ -58,7 +60,22 @@ export default function Home() {
         {u && <div className="kpi"><span className="small mut">Offer messages this month</span><b>{u.mkt_used} / {u.mkt_included}</b></div>}
         {u && <div className="kpi"><span className="small mut">Bill messages this month</span><b>{u.util_used} / {u.util_included}</b></div>}
       </div>
+      {d.alerts.length > 0 && (
+        <Link className="card" to="/alerts" style={{ textDecoration: 'none', color: 'inherit', borderColor: 'var(--acc)' }}>
+          <b style={{ color: 'var(--acc)' }}>{d.alerts.length} new alert{d.alerts.length === 1 ? '' : 's'} about your staff</b>
+          <span className="small mut">{d.alerts[0].text}</span>
+        </Link>
+      )}
       <Link className="btn" to="/bill/new"><Icon.bill /> New bill</Link>
+      <div className="tools">
+        {[
+          (store.packs || []).includes('jobs') && ['/orders', 'Orders' + (d.due ? ` (${d.due} due)` : '')],
+          ['/reminders', 'Reminders'],
+          ['/offers', 'Offers'],
+          ['/cash', 'Cash book'],
+          role === 'owner' && ['/alerts', 'Alerts'],
+        ].filter(Boolean).map(([to, l]) => <Link key={to} className="btn ghost" to={to}>{l}</Link>)}
+      </div>
       <section>
         <h3>Recent bills</h3>
         <div className="list">
