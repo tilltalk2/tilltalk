@@ -85,13 +85,15 @@ async def main():
         item = pg.locator('div', has_text='Credit Customer').filter(has=pg.locator('a.wa')).last
         href = await item.locator('a.wa').get_attribute('href')
         ok(href.startswith('https://wa.me/919999911113'), 'reminder opens WhatsApp to the customer')
+        n_before = (await pg.locator('section.card').first.inner_text()).count('Credit Customer')
         async with ctx.expect_page() as newp:
             await item.locator('a.wa').click()
         await (await newp.value).close()
         await pg.wait_for_timeout(1500)
-        ok('Credit Customer' not in await pg.locator('section.card').first.inner_text(), 'sent reminder leaves the list')
+        n_after = (await pg.locator('section.card').first.inner_text()).count('Credit Customer')
+        ok(n_after == n_before - 1, f'sent reminder leaves the list ({n_before} → {n_after} for this customer)')
         await pg.reload(); await has('Ready to send today'); await pg.wait_for_timeout(1500)
-        ok('Credit Customer' not in await pg.locator('section.card').first.inner_text(), 'and stays gone after reloading')
+        ok((await pg.locator('section.card').first.inner_text()).count('Credit Customer') == n_after, 'and stays gone after reloading')
         await shot('reminders')
 
         print('Offers')

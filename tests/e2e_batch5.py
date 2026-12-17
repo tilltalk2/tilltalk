@@ -34,7 +34,7 @@ async def main():
             await pg.get_by_role('button', name='Add', exact=True).click()
             if code: await pg.get_by_label('Offer or referral code').fill(code)
             if use_pts:
-                await pg.get_by_label(re.compile(r'^Use \d+ points')).check()
+                await pg.locator('label.sw', has_text=re.compile(r'Use \d+ points')).locator('input').check()
 
         await pg.goto(BASE + '/')
         await pg.get_by_label('Mobile number').fill(OWNER); await pg.get_by_label('Password').fill('testpass123')
@@ -66,10 +66,10 @@ async def main():
         code = m.group(1) if m else ''
 
         print('Customer page')
-        await pg.goto(BASE + '/customers'); await has('Loyal Lata')
-        await pg.get_by_role('link', name=re.compile('Loyal Lata')).first.click(); await has('Loyalty points')
+        await pg.goto(BASE + '/customers'); await has(P1)
+        await pg.locator(f'a.item:has-text("{P1}")').first.click(); await has('Loyalty points')
         await pg.get_by_label('Points to add or take away').fill('100'); await pg.get_by_label('Reason').fill('Welcome gift')
-        await pg.get_by_role('button', name='Change').click()
+        await pg.get_by_role('button', name='Change', exact=True).click()
         ok(await has('Points updated') and await has('125'), 'owner added 100 points (25 → 125)')
         await pg.get_by_role('button', name='Points history').click()
         ok(await has('Welcome gift') and await has('+25'), 'points history listed')
@@ -87,8 +87,8 @@ async def main():
         ok(await has('Referred by Loyal: ₹100 off'), 'referral code recognised on the bill screen')
         ok(await has('₹1,100'), 'new customer total after ₹100 off')
         await pg.get_by_role('button', name='Save bill').click(); await has('Bill #')
-        await pg.goto(BASE + '/customers'); await has('Loyal Lata')
-        await pg.get_by_role('link', name=re.compile('Loyal Lata')).first.click(); await has('Loyalty points')
+        await pg.goto(BASE + '/customers'); await has(P1)
+        await pg.locator(f'a.item:has-text("{P1}")').first.click(); await has('Loyalty points')
         ok(await has('203'), 'referrer got 200 points (3 → 203)')
         await bill(P2, None, 'Dupatta', 300, code=code)
         ok(await has('first bill'), 'second use of a referral code is refused')

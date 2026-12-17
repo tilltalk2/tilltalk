@@ -55,7 +55,7 @@ export function QuoteView() {
   const nav = useNavigate();
   const [q, setQ] = useState(null);
   const [ask, setAsk] = useState(false);
-  const load = () => supabase.from('quotes').select('*, customer:customers(id,name,phone), bills(id,bill_no)').eq('id', id).maybeSingle().then(({ data }) => setQ(data ? { ...data, bill: data.bills?.[0] || null } : false));
+  const load = () => supabase.from('quotes').select('*, customer:customers(id,name,phone), bill:bills!quotes_bill_fk(id,bill_no)').eq('id', id).maybeSingle().then(({ data }) => setQ(data || false));
   useEffect(() => { load(); }, [id]);
   async function cancel() {
     const { error } = await supabase.from('quotes').update({ status: 'Cancelled' }).eq('id', id);
