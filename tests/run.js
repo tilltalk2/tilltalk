@@ -344,6 +344,19 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   const old = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash',null,null,null,null,null,0,$3,$4)`, [A, JSON.stringify(L1), ref + 'x', new Date(Date.now() - 10 * 864e5).toISOString()]))[0];
   ok(Date.now() - new Date((await as('ravi', 'select created_at from bills where id=$1', [old.bill_id]))[0].created_at) < 60000, 'a bill can\'t be back-dated more than 3 days');
   ok(await fails('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash',null,null,null,null,null,0,'bad ref!')`, [A, JSON.stringify(L1)]), 'odd offline references are refused');
+
+  console.log('\nConfirming UPI payments');
+  const ub = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'UPI')`, [A, JSON.stringify(L1)]))[0];
+  ok((await as('ravi', 'select upi_confirmed_at from bills where id=$1', [ub.bill_id]))[0].upi_confirmed_at === null, 'a new UPI bill waits for confirmation');
+  await as('suresh', 'select public.confirm_upi($1)', [ub.bill_id]);
+  const uc = (await as('ravi', 'select upi_confirmed_at, upi_confirmed_by from bills where id=$1', [ub.bill_id]))[0];
+  ok(uc.upi_confirmed_at && uc.upi_confirmed_by, `cashier confirms the money arrived (${uc.upi_confirmed_by})`);
+  const cb = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash')`, [A, JSON.stringify(L1)]))[0];
+  ok(await fails('suresh', 'select public.confirm_upi($1)', [cb.bill_id]), 'only UPI bills can be confirmed');
+  ok(await fails('anita', 'select public.confirm_upi($1)', [ub.bill_id]), 'another store can\'t confirm');
+  await as('meena', `select public.edit_bill($1,$2::jsonb,0,'Cash')`, [ub.bill_id, JSON.stringify(L1)]);
+  await as('meena', `select public.edit_bill($1,$2::jsonb,0,'UPI')`, [ub.bill_id, JSON.stringify(L1)]);
+  ok((await as('ravi', 'select upi_confirmed_at from bills where id=$1', [ub.bill_id]))[0].upi_confirmed_at === null, 'changing a bill to UPI needs confirming again');
   await as(null, 'delete from stores where id=$1', [A]);
   ok((await as(null, 'select count(*)::int n from stock_moves')).length === 1, 'deleting a whole store still works');
 
