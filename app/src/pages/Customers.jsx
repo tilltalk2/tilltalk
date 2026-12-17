@@ -1,0 +1,73 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { supabase, tenDigits, friendly } from '../lib/supabase.js';
+import { useSession, toast } from '../lib/session.jsx';
+import { inr, ago, MONTHS } from '../lib/format.js';
+import { Loading } from '../lib/ui.jsx';
+
+export default function Customers() {
+  const { store } = useSession();
+  const [rows, setRows] = useState(null);
+  const [q, setQ] = useState('');
+  const [f, setF] = useState({ name: '', phone: '', bm: '', bd: '' });
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    const [{ data: cs }, { data: st }] = await Promise.all([
+      supabase.from('customers').select('id,name,phone,opted_out').eq('store_id', store.id).order('created_at', { ascending: false }).limit(2000),
+      supabase.from('customer_stats').select('*').eq('store_id', store.id).limit(2000),
+    ]);
+    const m = Object.fromEntries((st || []).map((s) => [s.customer_id, s]));
+    setRows((cs || []).map((c) => ({ ...c, s: m[c.id] || {} })).sort((a, b) => new Date(b.s.last_visit || 0) - new Date(a.s.last_visit || 0)));
+  }
+  useEffect(() => { load(); }, [store.id]);
+
+  async function add(e) {
+    e.preventDefault();
+    const phone = tenDigits(f.phone);
+    if (phone.length !== 10) { toast('Enter a 10-digit mobile number'); return; }
+    setBusy(true);
+    const { error } = await supabase.from('customers').insert({
+      store_id: store.id, name: f.name.trim(), phone, source: 'manual',
+      birth_month: f.bm ? +f.bm : null, birth_day: f.bd ? +f.bd : null,
+    });
+    setBusy(false);
+    if (error) { toast(friendly(error)); return; }
+    setF({ name: '', phone: '', bm: '', bd: '' });
+    toast('Customer saved');
+    load();
+  }
+
+  if (!rows) return <Loading />;
+  const ql = q.toLowerCase();
+  const shown = rows.filter((c) => !ql || c.name.toLowerCase().includes(ql) || c.phone.includes(ql));
+  return (
+    <>
+      <h2>Customers <span className="mut" style={{ fontWeight: 300, fontSize: 18 }}>{rows.length}</span></h2>
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number" aria-label="Search customers" />
+      <div className="list">
+        {shown.slice(0, 200).map((c) => (
+          <Link className="item" key={c.id} to={`/customers/${c.id}`}>
+            <div className="grow">
+              <div>{c.name}</div>
+              <div className="small mut">{c.phone} · {c.s.visits ? `${c.s.visits} visit${c.s.visits === 1 ? '' : 's'} · last ${ago(c.s.last_visit)}` : 'no bills yet'}</div>
+            </div>
+            {+c.s.credit_due > 0 && <span className="tag due">{inr(c.s.credit_due)} due</span>}
+            <b>{inr(c.s.spent || 0)}</b>
+          </Link>
+        ))}
+        {!shown.length && <p className="empty">No customers found.</p>}
+      </div>
+      <form className="card" onSubmit={add}>
+        <h3>Add a customer</h3>
+        <div className="grid2">
+          <label>Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></label>
+          <label>Mobile<input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} inputMode="tel" required /></label>
+          <label>Birthday month<select value={f.bm} onChange={(e) => setF({ ...f, bm: e.target.value })}><option value="">—</option>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
+          <label>Birthday day<input value={f.bd} onChange={(e) => setF({ ...f, bd: e.target.value })} type="number" min="1" max="31" inputMode="numeric" /></label>
+        </div>
+        <button className="btn ghost" disabled={busy}>Save customer</button>
+      </form>
+    </>
+  );
+}

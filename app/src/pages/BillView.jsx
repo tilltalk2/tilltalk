@@ -1,0 +1,117 @@
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams, Link } from 'react-router-dom';
+import QRCode from 'qrcode';
+import { supabase, friendly } from '../lib/supabase.js';
+import { useSession, toast } from '../lib/session.jsx';
+import { inr, dstr, tstr, waLink } from '../lib/format.js';
+import { Back, Confirm, Loading, Icon } from '../lib/ui.jsx';
+
+export function billText(b, store) {
+  let t = `*${store.name}*\nBill #${b.bill_no} · ${dstr(b.created_at)}\n${b.customer ? 'Customer: ' + b.customer.name + '\n' : ''}\n`;
+  for (const i of b.bill_items) t += `${i.name} x${+i.qty} = ${inr(i.price * i.qty)}\n`;
+  if (+b.discount) t += `Discount: -${inr(b.discount)}\n`;
+  t += `\n*Total: ${inr(b.total)}* (${b.payment_mode}${b.payment_mode === 'Credit' && !b.paid_at ? ', pending' : ''})\nIncludes GST ${inr(b.gst_total)}${store.gstin ? ' · GSTIN ' + store.gstin : ''}\n`;
+  if (+b.advance) t += `Advance paid earlier: ${inr(b.advance)} · Paid now: ${inr(b.total - b.advance)}\n`;
+  if (b.payment_mode === 'Credit' && !b.paid_at && store.upi_id) t += `\nPay ${inr(b.total - b.advance)} by UPI to *${store.upi_id}*\n`;
+  return t + '\nThank you for shopping with us!';
+}
+
+export const upiUri = (store, amt, note) =>
+  `upi://pay?pa=${encodeURIComponent(store.upi_id)}&pn=${encodeURIComponent(store.name)}&am=${(+amt).toFixed(2)}&cu=INR&tn=${encodeURIComponent(note)}`;
+
+export function UpiQr({ store, amount, note, onClose }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => { QRCode.toDataURL(upiUri(store, amount, note), { margin: 1, width: 560 }).then(setSrc); }, [store, amount, note]);
+  return (
+    <div className="modal" role="dialog" aria-modal="true">
+      <div className="card" style={{ textAlign: 'center' }}>
+        <h3>Scan to pay {inr(amount)}</h3>
+        <div style={{ background: '#fff', borderRadius: 12, padding: 10, width: 'min(280px,100%)', margin: '0 auto' }}>
+          {src ? <img src={src} alt={`UPI QR code for ${inr(amount)}`} style={{ width: '100%', display: 'block' }} /> : 'Loading…'}
+        </div>
+        <p className="small mut" style={{ margin: 0 }}>{store.name} · UPI ID {store.upi_id}<br />Works with any UPI app: GPay, PhonePe, Paytm, BHIM.</p>
+        <button className="btn" onClick={onClose}>Done</button>
+      </div>
+    </div>
+  );
+}
+
+export async function logManual(store_id, customer_id, kind, category, ref, user_id) {
+  await supabase.from('messages').insert({ store_id, customer_id, kind, category, ref, channel: 'manual', status: 'sent', created_by: user_id, sent_at: new Date().toISOString() });
+}
+
+export default function BillView() {
+  const { id } = useParams();
+  const { store, can, user } = useSession();
+  const nav = useNavigate();
+  const [b, setB] = useState(null);
+  const [qr, setQr] = useState(false);
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const load = () => supabase.from('bills').select('*, bill_items(*), customer:customers(id,name,phone), offer:campaigns(name,code)').eq('id', id).single().then(({ data }) => setB(data || false));
+  useEffect(() => { load(); }, [id]);
+
+  if (b === null) return <Loading />;
+  if (b === false) return <><Back title="Bill" /><p className="mut">This bill wasn't found.</p></>;
+  const due = b.payment_mode === 'Credit' && !b.paid_at && !b.cancelled_at;
+
+  async function paid(via) {
+    const { error } = await supabase.rpc('mark_bill_paid', { p_bill: b.id, p_via: via });
+    if (error) toast(friendly(error)); else { toast('Marked as paid'); load(); }
+  }
+  async function cancel() {
+    setBusy(true);
+    const { error } = await supabase.rpc('cancel_bill', { p_bill: b.id });
+    setBusy(false); setAsk(false);
+    if (error) toast(friendly(error)); else { toast('Bill cancelled'); load(); }
+  }
+
+  return (
+    <>
+      <Back title={`Bill #${b.bill_no}`} />
+      <div className="rcpt">
+        <h3>{store.name}</h3>
+        <div className="small">{store.city}{store.gstin ? ' · GSTIN ' + store.gstin : ''}</div>
+        <hr />
+        <div className="r"><span>{dstr(b.created_at)}, {tstr(b.created_at)}</span><span>{b.customer?.name || 'Walk-in'}</span></div>
+        <hr />
+        {b.bill_items.map((i) => <div className="r" key={i.id}><span>{i.name} × {+i.qty}</span><span>{inr(i.price * i.qty)}</span></div>)}
+        <hr />
+        {+b.discount > 0 && <div className="r"><span>Discount</span><span>−{inr(b.discount)}</span></div>}
+        <div className="r"><span>GST included</span><span>{inr(b.gst_total)}</span></div>
+        {+b.advance > 0 && <><div className="r"><span>Advance paid earlier</span><span>{inr(b.advance)}</span></div><div className="r"><span>Paid now</span><span>{inr(b.total - b.advance)}</span></div></>}
+        <div className="r" style={{ fontWeight: 700, fontSize: 19 }}><span>Total · {b.payment_mode}</span><span>{inr(b.total)}</span></div>
+        {b.payment_mode === 'Credit' && <div className="r"><span>Status</span><span>{b.paid_at ? `Paid ${dstr(b.paid_at)}${b.paid_via ? ' by ' + b.paid_via : ''}` : 'Pending'}</span></div>}
+      </div>
+      <p className="small mut" style={{ margin: 0 }}>
+        Made by {b.created_by_name || 'staff'}.{b.edited_at ? ` Edited by ${b.edited_by_name} on ${dstr(b.edited_at)}.` : ''}{b.offer ? ` Offer: ${b.offer.name} (${b.offer.code}).` : ''}
+      </p>
+      {b.cancelled_at && <p className="tag due" style={{ fontSize: 15, padding: '8px 12px', borderRadius: 10, margin: 0 }}>Cancelled on {dstr(b.cancelled_at)} by {b.cancelled_by_name}. Not counted in sales.</p>}
+
+      {!b.cancelled_at && (
+        <div className="row">
+          {b.customer?.phone && (
+            <a className="wa" href={waLink(b.customer.phone, billText(b, store))} target="_blank" rel="noopener"
+               onClick={() => logManual(store.id, b.customer.id, 'bill', 'util', b.id, user.id)}>
+              <Icon.wa /> Send bill on WhatsApp
+            </a>
+          )}
+          {(b.payment_mode === 'UPI' || due) && (store.upi_id
+            ? <button className="btn ghost" onClick={() => setQr(true)}>Show UPI QR for {inr(b.total - b.advance)}</button>
+            : <p className="small mut" style={{ margin: 0 }}>Add your UPI ID in Settings to show a payment QR here.</p>)}
+        </div>
+      )}
+      {due && <div className="row"><button className="btn ghost" onClick={() => paid('Cash')}>Paid in cash</button><button className="btn ghost" onClick={() => paid('UPI')}>Paid by UPI</button></div>}
+      {can('editBill') && !b.cancelled_at && (
+        <div className="row">
+          <button className="btn ghost" onClick={() => nav(`/bill/${b.id}/edit`)}>Edit bill</button>
+          <button className="btn danger" onClick={() => setAsk(true)}>Cancel bill</button>
+        </div>
+      )}
+      <Link className="btn" to="/bill/new">Start a new bill</Link>
+      {qr && <UpiQr store={store} amount={b.total - b.advance} note={`Bill ${b.bill_no}`} onClose={() => setQr(false)} />}
+      {ask && <Confirm text={`Cancel bill #${b.bill_no} for ${inr(b.total)}? It stays in your records marked Cancelled, and is left out of sales.`} yes="Cancel bill" busy={busy} onYes={cancel} onNo={() => setAsk(false)} />}
+    </>
+  );
+}

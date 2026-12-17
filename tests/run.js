@@ -1,0 +1,184 @@
+// Runs the TillTalk migration on a real Postgres (PGlite) with a stand-in
+// for Supabase's auth layer, then checks the security rules and functions.
+// Usage: node tests/run.js
+const { PGlite } = require('@electric-sql/pglite');
+const fs = require('fs');
+const path = require('path');
+
+const U = {
+  ravi:   '11111111-1111-1111-1111-111111111111', // owner, store A
+  anita:  '22222222-2222-2222-2222-222222222222', // owner, store B
+  suresh: '33333333-3333-3333-3333-333333333333', // cashier, store A
+  meena:  '44444444-4444-4444-4444-444444444444', // manager, store A
+  admin:  '55555555-5555-5555-5555-555555555555', // TillTalk admin
+};
+
+let pass = 0, fail = 0;
+const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } else { fail++; console.log('  ✗', name); } };
+
+(async () => {
+  const db = new PGlite();
+  // --- stand-in for Supabase ---
+  await db.exec(`
+    create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+    create schema auth;
+    create table auth.users(id uuid primary key, email text);
+    create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true),'')::uuid $$;
+    grant usage on schema auth to anon, authenticated, service_role;
+    grant usage on schema public to anon, authenticated, service_role;
+    grant execute on function auth.uid() to anon, authenticated, service_role;
+  `);
+  for (const id of Object.values(U)) await db.query('insert into auth.users(id) values ($1)', [id]);
+
+  const sql = fs.readFileSync(path.join(__dirname, '../supabase/migrations/20261217000001_core.sql'), 'utf8');
+  await db.exec(sql);
+  for (const f of fs.readdirSync(path.join(__dirname, '../supabase/migrations')).sort().slice(1))
+    await db.exec(fs.readFileSync(path.join(__dirname, '../supabase/migrations', f), 'utf8'));
+  console.log('Migrations applied.\n');
+
+  // Run a query as a signed-in person (or as the server when who = null).
+  async function as(who, q, params = []) {
+    if (who) await db.exec(`set request.jwt.claim.sub = '${U[who]}'; set role authenticated;`);
+    try { return (await db.query(q, params)).rows; }
+    finally { await db.exec(`reset role; reset request.jwt.claim.sub;`); }
+  }
+  async function fails(who, q, params = [], match) {
+    try { await as(who, q, params); return false; }
+    catch (e) { return match ? new RegExp(match, 'i').test(e.message) : true; }
+  }
+
+  await db.query('insert into platform_admins values ($1)', [U.admin]);
+
+  console.log('Stores and staff');
+  const A = (await as('ravi', `select public.create_store('Sharma General Store','Ravi Sharma','Grocery','Pune','98765 43210','', '', 'sharma@okaxis','growth') id`))[0].id;
+  const B = (await as('anita', `select public.create_store('Anita Tailors','Anita Rao','Tailor','Mumbai','+91 9123456780') id`))[0].id;
+  ok(!!A && !!B, 'two owners can each create a store');
+  ok((await as('ravi', 'select phone from stores'))[0].phone === '9876543210', 'mobile number is cleaned to 10 digits');
+  ok((await as('anita', 'select packs from stores'))[0].packs.join() === 'jobs,measure', 'tailor store gets order + measurement packs');
+  ok((await as('ravi', 'select count(*)::int n from reminder_rules'))[0].n === 7, 'new store gets 7 reminder rules');
+  ok(await fails('ravi', `select public.create_store('X','X','Grocery','','9876543210')`), 'the same mobile cannot open two stores');
+  // server adds staff (what the staff edge function will do)
+  await as(null, `insert into members(store_id,user_id,role,name,phone) values ($1,$2,'cashier','Suresh','9111111111'),($1,$3,'manager','Meena','9222222222')`, [A, U.suresh, U.meena]);
+
+  console.log('\nStores cannot see each other');
+  ok((await as('anita', 'select id from stores')).length === 1, 'Anita sees only her own store');
+  ok(await fails('anita', `insert into customers(store_id,name,phone) values ($1,'Spy','9000000000')`, [A]), 'Anita cannot add customers to Ravi\'s store');
+  ok(await fails('anita', `select * from public.create_bill($1,'[{"name":"x","price":1,"qty":1,"gst_rate":5}]')`, [A]), 'Anita cannot make bills in Ravi\'s store');
+  ok(await fails('anita', `select * from public.store_usage($1)`, [A]), 'Anita cannot read Ravi\'s usage');
+  ok((await as('anita', 'select * from members')).every(m => m.store_id === B), 'Anita cannot see Ravi\'s staff');
+
+  console.log('\nBills');
+  const items = JSON.stringify([{ name: 'Rice 5 kg', price: 350, qty: 2, gst_rate: 5, cost: 290 }, { name: 'Soap', price: 45, qty: 1, gst_rate: 18 }]);
+  const b1 = (await as('suresh', `select * from public.create_bill($1,$2,112,'Cash','9000010101','Priya Nair')`, [A, items]))[0];
+  ok(b1.bill_no === 1, 'cashier makes bill #1');
+  const bill = (await as('ravi', 'select * from bills where id=$1', [b1.bill_id]))[0];
+  ok(+bill.subtotal === 745 && +bill.total === 633, 'server works out subtotal ₹745 and total ₹633');
+  const expGst = (633 / 745) * (700 * 5 / 105 + 45 * 18 / 118);
+  ok(Math.abs(+bill.gst_total - expGst) < 0.01, `GST worked out server-side (₹${bill.gst_total})`);
+  ok(bill.created_by_name === 'Suresh (Cashier)', 'bill records who made it');
+  ok((await as('ravi', 'select count(*)::int n from customers'))[0].n === 1, 'new customer saved from the bill');
+  ok((await as('ravi', 'select text from alerts'))[0]?.text.includes('discount (15%)'), 'owner alerted about cashier\'s 15% discount');
+  ok((await as('suresh', 'select * from alerts')).length === 0, 'cashier cannot read the owner\'s alerts');
+  ok((await as('meena', 'select * from alerts')).length === 0, 'manager cannot read the owner\'s alerts');
+  ok(await fails('suresh', `select * from public.create_bill($1,'[{"name":"x","price":100,"qty":1,"gst_rate":12}]')`, [A], 'GST rate'), 'old 12% GST rate is refused');
+  ok(await fails('suresh', `select * from public.create_bill($1,'[{"name":"x","price":100,"qty":1,"gst_rate":5}]',0,'Credit')`, [A], 'Credit'), 'credit bill needs a mobile number');
+  await as('suresh', `update bills set total = 1 where id=$1`, [b1.bill_id]);
+  ok(+(await as('ravi', 'select total from bills where id=$1', [b1.bill_id]))[0].total === 633, 'cashier cannot change a bill total directly');
+  ok(await fails('suresh', 'select public.cancel_bill($1)', [b1.bill_id], 'owner or a manager'), 'cashier cannot cancel a bill');
+  ok(await fails('suresh', `select public.edit_bill($1,$2,0,'Cash')`, [b1.bill_id, items]), 'cashier cannot edit a bill');
+  await as('meena', `select public.edit_bill($1,$2,0,'UPI')`, [b1.bill_id, items]);
+  ok(+(await as('ravi', 'select total from bills where id=$1', [b1.bill_id]))[0].total === 745, 'manager can edit a bill');
+  await as('meena', 'select public.cancel_bill($1)', [b1.bill_id]);
+  const alerts = (await as('ravi', 'select text from alerts order by created_at')).map(a => a.text).join(' | ');
+  ok(/edited bill #1/.test(alerts) && /cancelled bill #1/.test(alerts), 'owner alerted about the edit and the cancel');
+  const b2 = (await as('ravi', `select * from public.create_bill($1,$2,500,'Cash')`, [A, items]))[0];
+  ok((await as('ravi', 'select count(*)::int n from alerts'))[0].n === 3, 'owner\'s own discounts don\'t create alerts');
+
+  console.log('\nOffers');
+  ok(await fails('suresh', `insert into campaigns(store_id,name,audience,code,message,created_by) values ($1,'Sale','all','FEST10','Hi',$2)`, [A, U.suresh]), 'cashier cannot create offers');
+  await as('meena', `insert into campaigns(store_id,name,audience,code,message,created_by) values ($1,'Festive sale','all','FEST10','Hi {name}',$2)`, [A, U.meena]);
+  const b3 = (await as('suresh', `select * from public.create_bill($1,$2,0,'UPI','9000010101',null,'fest10')`, [A, items]))[0];
+  ok(!!(await as('ravi', 'select offer_id from bills where id=$1', [b3.bill_id]))[0].offer_id, 'offer code typed in lowercase still links the bill to the offer');
+
+  console.log('\nOrders, quotes and the cash book');
+  const cust = (await as('ravi', `select id from customers limit 1`))[0].id;
+  const job = (await as('suresh', `insert into jobs(store_id,customer_id,title,due_on,total,advance,created_by) values ($1,$2,'2 shirts',current_date+3,900,300,$3) returning id, job_no`, [A, cust, U.suresh]))[0];
+  ok(job.job_no === 1, 'order gets number #1');
+  ok(await fails('anita', `insert into jobs(store_id,customer_id,title,due_on,created_by) values ($1,$2,'x',current_date,$3)`, [B, cust, U.anita], 'Customer not found'), 'an order cannot point at another store\'s customer');
+  const b4 = (await as('suresh', `select * from public.create_bill($1,'[{"name":"Order 1","price":900,"qty":1,"gst_rate":5}]',0,'Cash',null,null,null,$2)`, [A, job.id]))[0];
+  const j2 = (await as('ravi', 'select status,bill_id from jobs where id=$1', [job.id]))[0];
+  ok(j2.status === 'Delivered' && j2.bill_id === b4.bill_id, 'billing an order marks it delivered');
+  ok(+(await as('ravi', 'select advance from bills where id=$1', [b4.bill_id]))[0].advance === 300, 'bill remembers the ₹300 advance');
+  ok(await fails('suresh', `update jobs set total=1 where id=$1`, [job.id], 'already billed'), 'a billed order cannot be changed');
+  const q = (await as('suresh', `select * from public.create_quote($1,'[{"name":"Paint 1 L","price":380,"qty":3,"gst_rate":18}]',0,'9000010101')`, [A]))[0];
+  ok(q.quote_no === 1, 'quote gets number #1');
+  ok(await fails('suresh', `update quotes set total=1 where id=$1`, [q.quote_id]), 'quote total cannot be changed');
+  await as('suresh', `select * from public.create_bill($1,'[{"name":"Paint 1 L","price":380,"qty":3,"gst_rate":18}]',0,'Card',null,null,null,null,$2)`, [A, q.quote_id]);
+  ok((await as('ravi', 'select status from quotes where id=$1', [q.quote_id]))[0].status === 'Billed', 'turning a quote into a bill marks it billed');
+
+  const today = (await as('ravi', 'select public.store_today($1) d', [A]))[0].d;
+  await as('suresh', 'select public.set_opening_cash($1,$2,5000)', [A, today]);
+  await as('suresh', `insert into expenses(store_id,spent_on,amount,category,created_by) values ($1,$2,60,'Tea and snacks',$3)`, [A, today, U.suresh]);
+  const cs = (await as('suresh', 'select * from public.cash_summary($1,$2)', [A, today]))[0];
+  // cash bills today: b2 (745-500=245) + order bill (900-300 advance = 600); advance 300 in cash; tea 60
+  ok(+cs.expected === 5000 + 245 + 600 + 300 - 60, `drawer should hold ₹${cs.expected} (opening + cash sales + advance − tea)`);
+  ok(+cs.cost_of_goods === 290 * 2 * 2 && +cs.items_without_cost > 0, 'profit uses cost prices (2 bills of rice) and flags items without one');
+  await as('suresh', 'select public.close_day($1,$2,$3)', [A, today, +cs.expected - 200]);
+  ok((await as('ravi', `select count(*)::int n from alerts where text like '%cash short by ₹200.00%'`))[0].n === 1, 'owner alerted that cash was ₹200 short');
+  ok(await fails('suresh', `insert into expenses(store_id,spent_on,amount,category,created_by) values ($1,$2,10,'Other',$3)`, [A, today, U.suresh]), 'no expenses can be added after the day is closed');
+  ok(await fails('suresh', 'select public.reopen_day($1,$2)', [A, today]), 'cashier cannot reopen a closed day');
+  await as('meena', 'select public.reopen_day($1,$2)', [A, today]);
+  ok((await as('ravi', 'select closed_at from cash_days where store_id=$1 and day=$2', [A, today]))[0].closed_at === null, 'manager can reopen the day');
+
+  console.log('\nCustomers');
+  ok(await fails('suresh', 'select public.delete_customer($1)', [cust]), 'cashier cannot delete a customer');
+  await as('meena', 'select public.delete_customer($1)', [cust]);
+  ok((await as('ravi', 'select count(*)::int n from bills where customer_id is not null'))[0].n === 0, 'deleting a customer keeps bills but removes the link');
+  ok((await as('ravi', `select count(*)::int n from alerts where text like '%deleted customer Priya Nair%'`))[0].n === 1, 'owner alerted about the deletion');
+
+  console.log('\nCustomer totals');
+  await as('suresh', `select * from public.create_bill($1,'[{"name":"Tea","price":140,"qty":1,"gst_rate":5}]',0,'Credit','9000020202','Kiran')`, [A]);
+  const cs1 = await as('ravi', 'select * from customer_stats');
+  ok(cs1.find(r => +r.credit_due === 140 && r.visits === 1), 'Kiran shows 1 visit and ₹140 credit due');
+  ok(cs1.length >= 1 && cs1.every(r => r.store_id === A), 'Ravi sees totals for his own customers only');
+  ok((await as('anita', 'select * from customer_stats')).every(r => r.store_id === B), 'Anita cannot see Ravi\'s customer totals');
+
+  console.log('\nPlans and limits');
+  ok(await fails('ravi', `update stores set plan_id='pro' where id=$1`, [A], 'Only TillTalk'), 'owner cannot change their own plan');
+  await as('ravi', `update stores set name='Sharma Stores' where id=$1`, [A]);
+  ok((await as('ravi', 'select name from stores'))[0].name === 'Sharma Stores', 'owner can rename the store');
+  await as('suresh', `update stores set name='Hacked' where id=$1`, [A]);
+  ok((await as('ravi', 'select name from stores'))[0].name === 'Sharma Stores', 'cashier cannot change store settings');
+  await as('ravi', `select public.request_plan($1,'pro')`, [A]);
+  ok((await as('ravi', 'select requested_plan_id r from stores'))[0].r === 'pro', 'owner can request the Pro plan');
+  ok(await fails('ravi', `select public.admin_set_plan($1,'pro')`, [A]), 'owner cannot approve their own request');
+  await as('admin', `select public.admin_set_plan($1,'pro','active')`, [A]);
+  ok((await as('ravi', 'select plan_id, status from stores'))[0].plan_id === 'pro', 'admin approves: store is on Pro');
+  await as('admin', `update plans set max_customers = 2 where id='free'`);
+  await as('admin', `select public.admin_set_plan($1,'free')`, [B]);
+  await as('anita', `insert into customers(store_id,name,phone) values ($1,'A','9000000001'),($1,'B','9000000002')`, [B]);
+  ok(await fails('anita', `insert into customers(store_id,name,phone) values ($1,'C','9000000003')`, [B], 'Customer limit'), 'Free plan stops the 3rd customer when the limit is 2');
+  await as('anita', `insert into customers(store_id,name,phone) values ($1,'A renamed','9000000001') on conflict (store_id,phone) do update set name=excluded.name`, [B]);
+  ok((await as('anita', `select name from customers where phone='9000000001'`))[0].name === 'A renamed', 're-importing an existing customer still works at the limit');
+  // messages and usage
+  ok(await fails('suresh', `insert into messages(store_id,kind,category,channel,created_by) values ($1,'bill','util','api',$2)`, [A, U.suresh]), 'phones cannot fake automatic (paid) messages');
+  await as('suresh', `insert into messages(store_id,kind,category,channel,created_by) values ($1,'bill','util','manual',$2)`, [A, U.suresh]);
+  await as(null, `insert into messages(store_id,kind,category,channel,status) select $1,'camp','mkt','api','sent' from generate_series(1,3)`, [A]);
+  const u = (await as('ravi', 'select * from public.store_usage($1)', [A]))[0];
+  ok(u.mkt_used === 3 && u.util_used === 0, 'usage counts only automatic messages (3 offer, 0 bill)');
+  await as('admin', `update plans set util_msgs = 0, extra_util = 0 where id='free'`);
+  ok((await as('anita', `select public.can_send($1,'util') c`, [B]))[0].c === false, 'sending stops when a Free store runs out of messages');
+
+  console.log('\nStaff and suspension');
+  ok(await fails('ravi', `update members set role='manager' where user_id=$1`, [U.ravi], 'owner login'), 'owner row cannot be changed');
+  await as('suresh', `update members set role='manager' where user_id=$1`, [U.suresh]);
+  ok((await as('ravi', 'select role from members where user_id=$1', [U.suresh]))[0].role === 'cashier', 'cashier cannot promote themselves');
+  await as('ravi', `update members set active=false where user_id=$1`, [U.suresh]);
+  ok((await as('suresh', 'select * from stores')).length === 0, 'blocked staff lose access at once');
+  await as('admin', `select public.admin_set_plan($1,null,'suspended')`, [B]);
+  ok((await as('anita', 'select * from customers')).length === 0, 'suspended store\'s owner is locked out');
+  ok((await as('admin', 'select * from stores')).length === 2, 'admin still sees every store');
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})().catch(e => { console.error('ERROR:', e.message); process.exit(1); });

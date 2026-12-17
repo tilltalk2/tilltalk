@@ -1,0 +1,87 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { supabase } from '../lib/supabase.js';
+import { useSession } from '../lib/session.jsx';
+import { inr, dstr, tstr, ago, startOfDay, MONTHS } from '../lib/format.js';
+import { Icon, Loading } from '../lib/ui.jsx';
+
+export default function Home() {
+  const { store } = useSession();
+  const [d, setD] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const since = new Date(startOfDay() - 40 * 864e5).toISOString();
+      const [recent, credit, usage] = await Promise.all([
+        supabase.from('bills').select('id,bill_no,total,advance,payment_mode,paid_at,cancelled_at,created_at,customer:customers(name)')
+          .eq('store_id', store.id).gte('created_at', since).order('created_at', { ascending: false }),
+        supabase.from('bills').select('total,advance').eq('store_id', store.id).eq('payment_mode', 'Credit').is('paid_at', null).is('cancelled_at', null),
+        supabase.rpc('store_usage', { p_store: store.id }),
+      ]);
+      if (live) setD({ bills: recent.data || [], credit: credit.data || [], usage: usage.data?.[0] || null, error: recent.error });
+    })();
+    return () => { live = false; };
+  }, [store.id]);
+
+  if (!d) return <Loading />;
+  if (d.error) return <p className="err">Couldn't load your sales. Check your internet and refresh.</p>;
+  const ok = d.bills.filter((b) => !b.cancelled_at);
+  const t0 = startOfDay().getTime();
+  const now = new Date();
+  const m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+  const sum = (a) => a.reduce((x, b) => x + Number(b.total), 0);
+  const today = ok.filter((b) => new Date(b.created_at) >= t0);
+  const month = ok.filter((b) => new Date(b.created_at) >= m0);
+  const days = [...Array(14)].map((_, i) => {
+    const s = t0 - (13 - i) * 864e5;
+    return { s, v: sum(ok.filter((b) => { const t = new Date(b.created_at).getTime(); return t >= s && t < s + 864e5; })) };
+  });
+  const mx = Math.max(1, ...days.map((x) => x.v));
+  const creditDue = d.credit.reduce((x, b) => x + Number(b.total) - Number(b.advance), 0);
+  const u = d.usage;
+
+  return (
+    <>
+      <section>
+        <h2>{inr(sum(today))} <span className="mut" style={{ fontWeight: 300, fontSize: 18 }}>today from {today.length} bill{today.length === 1 ? '' : 's'}</span></h2>
+      </section>
+      <div className="card">
+        <div className="bars" aria-label="Sales, last 14 days">
+          {days.map((x, i) => <div key={x.s} className={i === 13 ? 'today' : ''} style={{ height: `${Math.max(1, (x.v / mx) * 100)}%` }} title={`${dstr(x.s)}: ${inr(x.v)}`} />)}
+        </div>
+        <div className="bx"><span>{dstr(days[0].s)}</span><span>Sales, last 14 days</span><span>Today</span></div>
+      </div>
+      <div className="kpis">
+        <div className="kpi"><span className="small mut">{MONTHS[now.getMonth()]} so far</span><b>{inr(sum(month))}</b></div>
+        <div className="kpi"><span className="small mut">Credit pending</span><b>{inr(creditDue)}</b></div>
+        {u && <div className="kpi"><span className="small mut">Offer messages this month</span><b>{u.mkt_used} / {u.mkt_included}</b></div>}
+        {u && <div className="kpi"><span className="small mut">Bill messages this month</span><b>{u.util_used} / {u.util_included}</b></div>}
+      </div>
+      <Link className="btn" to="/bill/new"><Icon.bill /> New bill</Link>
+      <section>
+        <h3>Recent bills</h3>
+        <div className="list">
+          {d.bills.slice(0, 8).map((b) => <BillRow key={b.id} b={b} />)}
+          {!d.bills.length && <p className="empty">No bills yet. Tap New bill to make your first one.</p>}
+        </div>
+      </section>
+    </>
+  );
+}
+
+export function BillRow({ b }) {
+  const tag = b.cancelled_at ? <span className="tag due">Cancelled</span>
+    : b.payment_mode === 'Credit' ? <span className={'tag ' + (b.paid_at ? 'ok' : 'due')}>{b.paid_at ? 'Paid' : 'Credit'}</span>
+    : <span className="tag">{b.payment_mode}</span>;
+  return (
+    <Link className="item" to={`/bill/${b.id}`}>
+      <div className="grow">
+        <div>#{b.bill_no} · {b.customer?.name || 'Walk-in'}</div>
+        <div className="small mut">{ago(b.created_at)}, {tstr(b.created_at)}</div>
+      </div>
+      {tag}
+      <b style={b.cancelled_at ? { textDecoration: 'line-through', opacity: .6 } : null}>{inr(b.total)}</b>
+    </Link>
+  );
+}

@@ -1,0 +1,45 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { supabase, loginEmail, tenDigits, friendly } from '../lib/supabase.js';
+
+export default function Login() {
+  const [phone, setPhone] = useState('');
+  const [pw, setPw] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    setErr('');
+    const raw = phone.trim();
+    // Admins sign in with their email; stores and staff with their mobile.
+    const email = raw.includes('@') ? raw : loginEmail(raw);
+    if (!raw.includes('@') && tenDigits(raw).length !== 10) { setErr('Enter your 10-digit mobile number.'); return; }
+    setBusy(true);
+    const { error } = await supabase.auth.signInWithPassword({ email, password: pw });
+    setBusy(false);
+    if (error) setErr(friendly(error));
+  }
+
+  return (
+    <div className="auth">
+      <div className="hero">
+        <h1>TillTalk</h1>
+        <p className="mut">Billing for any kind of shop. Bills, reminders and offers go to customers on WhatsApp.</p>
+      </div>
+      <form className="card" onSubmit={submit}>
+        <h2>Log in</h2>
+        <label>Mobile number
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="username" required />
+        </label>
+        <label>Password
+          <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required />
+        </label>
+        {err && <p className="err">{err}</p>}
+        <button className="btn" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
+        <Link className="btn ghost" to="/register">Register a new store</Link>
+        <p className="small mut" style={{ margin: 0 }}>Staff log in with their own mobile number. Forgot your password? Store owners: contact TillTalk support. Staff: ask your store owner.</p>
+      </form>
+    </div>
+  );
+}

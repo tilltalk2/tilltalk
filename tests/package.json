@@ -1,0 +1,15 @@
+{
+  "name": "tilltalk-db-tests",
+  "version": "1.0.0",
+  "description": "Checks the TillTalk database security rules",
+  "main": "index.js",
+  "scripts": {
+    "test": "node run.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3"
+  }
+}
