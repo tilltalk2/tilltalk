@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase, friendly } from '../lib/supabase.js';
 import { useSession, toast } from '../lib/session.jsx';
 import { inr, dstr } from '../lib/format.js';
-import { Loading } from '../lib/ui.jsx';
+import { Loading, Confirm } from '../lib/ui.jsx';
 
 // Meta's India rates per delivered message before 18% GST (Jan 2026 rate card).
 // Your provider's fee is extra. Update these if Meta changes its prices.
@@ -14,6 +14,7 @@ export default function Admin() {
   const [plans, setPlans] = useState([]);
   const [usage, setUsage] = useState({});
   const [q, setQ] = useState('');
+  const [ask, setAsk] = useState(null);
 
   async function load() {
     const [{ data: st }, { data: pl }] = await Promise.all([
@@ -87,7 +88,12 @@ export default function Admin() {
               <tr key={x.id}>
                 <td data-l="Store"><b>{x.name}</b><div className="small mut">{x.owner_name} · {x.type}{x.city ? ' · ' + x.city : ''} · {x.phone}<br />since {dstr(x.created_at)}{x.gstin ? ' · GSTIN ' + x.gstin : ''}</div></td>
                 <td data-l="Plan"><select value={x.plan_id} onChange={(e) => setPlan(x.id, e.target.value, null)} aria-label={`Plan for ${x.name}`}>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></td>
-                <td data-l="Status"><select value={x.status} onChange={(e) => setPlan(x.id, null, e.target.value)} aria-label={`Status for ${x.name}`}>{['trial', 'active', 'suspended'].map((t) => <option key={t}>{t}</option>)}</select></td>
+                <td data-l="Status">
+                  <select value={x.status} onChange={(e) => setPlan(x.id, null, e.target.value)} aria-label={`Status for ${x.name}`}>{['trial', 'active', 'suspended'].map((t) => <option key={t}>{t}</option>)}</select>
+                  {x.status === 'suspended'
+                    ? <button className="btn" style={{ marginTop: 6, minHeight: 36, padding: '4px 12px' }} onClick={() => setAsk({ x, to: 'active' })}>Release</button>
+                    : <button className="btn danger" style={{ marginTop: 6, minHeight: 36, padding: '4px 12px' }} onClick={() => setAsk({ x, to: 'suspended' })}>Suspend</button>}
+                </td>
                 <td data-l="Customers">{u ? `${u.customers}${u.max_customers ? ' / ' + u.max_customers : ''}` : '…'}</td>
                 <td data-l="Bills (month)">{u ? u.bills_month : '…'}</td>
                 <td data-l="Messages">{u ? <>Offers {u.mkt_used}/{u.mkt_included}<br />Bills {u.util_used}/{u.util_included}</> : '…'}</td>
@@ -102,6 +108,13 @@ export default function Admin() {
     </section>
 
     <Plans plans={plans} onSaved={load} />
+    {ask && <Confirm
+      text={ask.to === 'suspended'
+        ? `Suspend ${ask.x.name}? The owner and all staff are locked out straight away. Their data is kept, and you can release the store at any time.`
+        : `Release ${ask.x.name}? It becomes Active and everyone can log in again with all their data.`}
+      yes={ask.to === 'suspended' ? 'Suspend store' : 'Release store'}
+      onYes={async () => { const a = ask; setAsk(null); await setPlan(a.x.id, null, a.to); }}
+      onNo={() => setAsk(null)} />}
   </>);
 }
 
