@@ -60,6 +60,7 @@ export default function CustomerView() {
         <div className="kpi"><span className="small mut">Visits</span><b>{c.s.visits || 0}</b></div>
         {+c.s.credit_due > 0 && <div className="kpi hot"><span className="small mut">Credit pending</span><b>{inr(c.s.credit_due)}</b></div>}
       </div>
+      {(store.settings?.loyalty?.on || store.settings?.referral?.on || c.points > 0) && <Points c={c} onChange={load} />}
       {+c.s.credit_due > 0 && store.upi_id && <button className="btn" onClick={() => setQr(true)}>Collect {inr(c.s.credit_due)} by UPI QR</button>}
       {(+c.prev_visits > 0 || +c.prev_spend > 0) && <p className="small mut" style={{ margin: 0 }}>Includes history from before TillTalk: {inr(c.prev_spend)}{+c.prev_visits > 0 ? ` over ${c.prev_visits} visits` : ''}.</p>}
 
@@ -101,5 +102,47 @@ export default function CustomerView() {
       {qr && <UpiQr store={store} amount={c.s.credit_due} note={`Dues ${c.name}`} onClose={() => setQr(false)} />}
       {ask && <Confirm text={`Delete ${c.name}? This can't be undone.`} yes="Delete customer" busy={busy} onYes={del} onNo={() => setAsk(false)} />}
     </>
+  );
+}
+
+function Points({ c, onChange }) {
+  const { store, can, user } = useSession();
+  const [hist, setHist] = useState(null);
+  const [adj, setAdj] = useState({ n: '', note: '' });
+  const R = store.settings?.referral || {};
+  useEffect(() => { setHist(null); }, [c.points]);
+  async function showHist() {
+    const { data } = await supabase.from('loyalty_moves').select('*').eq('customer_id', c.id).order('created_at', { ascending: false }).limit(50);
+    setHist(data || []);
+  }
+  async function adjust(e) {
+    e.preventDefault();
+    const { error } = await supabase.rpc('adjust_points', { p_customer: c.id, p_points: Math.round(+adj.n), p_note: adj.note.trim() });
+    if (error) toast(friendly(error)); else { toast('Points updated'); setAdj({ n: '', note: '' }); onChange(); }
+  }
+  const val = +store.settings?.loyalty?.point_value || 0;
+  const share = `Hi! I shop at ${store.name}. Use my code *${c.ref_code}* on your first bill${+R.new_discount ? ` and get ${inr(R.new_discount)} off` : ''}.`;
+  return (
+    <div className="card">
+      <div className="row" style={{ alignItems: 'baseline' }}>
+        <div style={{ flex: 1 }}><div className="small mut">Loyalty points</div><div className="big">{c.points}</div></div>
+        {val > 0 && <span className="small mut">worth {inr(c.points * val)}</span>}
+      </div>
+      {R.on && <p className="small" style={{ margin: 0 }}>Referral code <b>{c.ref_code}</b>{c.referred_by ? ' · joined through a referral' : ''}</p>}
+      <div className="chips">
+        {R.on && !c.sms_only && <a className="chip" href={waLink(c.phone, `Your referral code at ${store.name} is *${c.ref_code}*. Forward this to friends:\n\n${share}`)} target="_blank" rel="noopener"
+          onClick={() => logManual(store.id, c.id, 'manual', 'util', null, user.id)}>Send them their code</a>}
+        <button className="chip" onClick={showHist}>Points history</button>
+      </div>
+      {hist && <div className="list">
+        {hist.map((h) => <div className="item" key={h.id} style={{ cursor: 'default' }}><div className="grow">{h.note || h.kind}<div className="small mut">{dstr(h.created_at)}{h.by_name ? ' · ' + h.by_name : ''}</div></div><b style={{ color: h.points < 0 ? 'var(--acc)' : 'var(--good)' }}>{h.points > 0 ? '+' : ''}{h.points}</b></div>)}
+        {!hist.length && <p className="empty">No points yet.</p>}
+      </div>}
+      {can('settings') && <form className="row" style={{ gap: 8 }} onSubmit={adjust}>
+        <input value={adj.n} onChange={(e) => setAdj({ ...adj, n: e.target.value })} type="number" step="1" inputMode="numeric" placeholder="+50 or −20" aria-label="Points to add or take away" style={{ width: 110 }} required />
+        <input value={adj.note} onChange={(e) => setAdj({ ...adj, note: e.target.value })} placeholder="Reason" aria-label="Reason" style={{ flex: 1 }} maxLength={120} />
+        <button className="btn ghost fixed">Change</button>
+      </form>}
+    </div>
   );
 }

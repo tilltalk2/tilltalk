@@ -15,6 +15,7 @@ export default function Settings() {
       {s.can('plan') && <Plan />}
       {s.can('staff') && <Staff />}
       {s.can('settings') && <Profile store={store} onSaved={s.refresh} />}
+      {s.can('settings') && <Loyalty store={store} onSaved={s.refresh} />}
       {s.can('settings') && <Products storeId={store.id} />}
       <button className="btn ghost" onClick={() => supabase.auth.signOut()}>Log out</button>
     </>
@@ -117,3 +118,56 @@ function Profile({ store, onSaved }) {
   );
 }
 
+
+function Loyalty({ store, onSaved }) {
+  const st = store.settings || {};
+  const L = st.loyalty || {}, R = st.referral || {};
+  const [f, setF] = useState({
+    lon: !!L.on, per: String(L.earn_per ?? 100), val: String(L.point_value ?? 1), min: String(L.min_redeem ?? 50),
+    ron: !!R.on, disc: String(R.new_discount ?? 100), rpts: String(R.referrer_points ?? 100),
+    url: st.review_url || '',
+  });
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  async function save(e) {
+    e.preventDefault();
+    const url = f.url.trim();
+    if (url && !/^https:\/\/\S+$/.test(url)) { toast('The review link should start with https://'); return; }
+    setBusy(true);
+    const settings = {
+      ...st,
+      loyalty: { on: f.lon, earn_per: Math.max(1, +f.per || 100), point_value: Math.max(0, +f.val || 0), min_redeem: Math.max(0, Math.round(+f.min || 0)) },
+      referral: { on: f.ron, new_discount: Math.max(0, +f.disc || 0), referrer_points: Math.max(0, Math.round(+f.rpts || 0)) },
+      review_url: url,
+    };
+    const { error } = await supabase.from('stores').update({ settings }).eq('id', store.id);
+    setBusy(false);
+    if (error) toast(friendly(error)); else { toast('Saved'); onSaved?.(); }
+  }
+  const per = Math.max(1, +f.per || 100), val = +f.val || 0;
+  return (
+    <form className="card" onSubmit={save}>
+      <h3>Loyalty, referrals and reviews</h3>
+      <label className="sw"><input type="checkbox" checked={f.lon} onChange={set('lon')} /> <b>Loyalty points</b></label>
+      {f.lon && <>
+        <div className="grid2">
+          <label>1 point for every (₹)<input value={f.per} onChange={set('per')} type="number" min="1" inputMode="decimal" /></label>
+          <label>Each point is worth (₹)<input value={f.val} onChange={set('val')} type="number" min="0" step="0.01" inputMode="decimal" /></label>
+          <label>Points needed to redeem<input value={f.min} onChange={set('min')} type="number" min="0" inputMode="numeric" /></label>
+        </div>
+        <p className="small mut" style={{ margin: 0 }}>Customers get back about {((val / per) * 100).toFixed(1)}% of what they spend. Points show on their WhatsApp bill, and cashiers can use them on the bill screen.</p>
+      </>}
+      <label className="sw"><input type="checkbox" checked={f.ron} onChange={set('ron')} /> <b>Referral rewards</b></label>
+      {f.ron && <>
+        <div className="grid2">
+          <label>New customer gets (₹ off first bill)<input value={f.disc} onChange={set('disc')} type="number" min="0" inputMode="decimal" /></label>
+          <label>Customer who referred gets (points)<input value={f.rpts} onChange={set('rpts')} type="number" min="0" inputMode="numeric" /></label>
+        </div>
+        <p className="small mut" style={{ margin: 0 }}>Every customer has their own code, printed on their WhatsApp bill. A friend gives the code at their first bill.{+f.rpts > 0 && !f.lon ? ' Turn on loyalty points so the referrer can use their points.' : ''}</p>
+      </>}
+      <label>Google review link<input value={f.url} onChange={set('url')} placeholder="https://g.page/r/…" inputMode="url" autoComplete="off" /></label>
+      <p className="small mut" style={{ margin: 0 }}>Find it in your Google Business Profile: choose “Ask for reviews” and copy the link. Then switch on “Ask for a Google review” in Reminders.</p>
+      <button className="btn ghost" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+    </form>
+  );
+}

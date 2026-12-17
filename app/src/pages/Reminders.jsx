@@ -29,6 +29,16 @@ function buildOutbox({ store, rules, customers, stats, bills, sent }) {
       const age = daysBetween(b.created_at, now);
       if (age >= N && age <= N + 2 && !sentRef.has('thanks|' + b.id)) add(r, cu, b.id, { amount: inr(b.total) });
     }
+    if (r.kind === 'review' && store.settings?.review_url) {
+      const asked = new Set();
+      for (const b of bills) {
+        const cu = C[b.customer_id]; if (!cu || cu.opted_out || asked.has(cu.id)) continue;
+        const age = daysBetween(b.created_at, now);
+        if (age < N || age > N + 2 || sentRef.has('review|' + b.id)) continue;
+        if (now - (lastMsg['review|' + cu.id] || 0) < 120 * DAY) continue;
+        asked.add(cu.id); add(r, cu, b.id, { link: store.settings.review_url });
+      }
+    }
     if (r.kind === 'winback') for (const cu of customers) {
       const s = S[cu.id]; if (cu.opted_out || !s?.last_visit) continue;
       const last = new Date(s.last_visit).getTime(), age = Math.floor((now - last) / DAY);
@@ -113,8 +123,8 @@ export default function Reminders() {
       </section>
       <h3>Automatic rules</h3>
       {can('rules')
-        ? ['thanks', 'repeat', 'winback', 'bday', 'due'].map((k) => {
-          const r = d.rules.find((x) => x.kind === k);
+        ? ['thanks', 'review', 'repeat', 'winback', 'bday', 'due'].map((k) => {
+          const r = d.rules.find((x) => x.kind === k) || (k === 'review' ? REVIEW_DEFAULT(store.id) : null);
           return r ? <RuleForm key={k} rule={r} onSaved={load} /> : null;
         })
         : <p className="mut" style={{ margin: 0 }}>Only the owner or a manager can change these rules.</p>}
@@ -122,12 +132,18 @@ export default function Reminders() {
   );
 }
 
+const REVIEW_DEFAULT = (storeId) => ({
+  store_id: storeId, kind: 'review', enabled: false, days: 1,
+  message: 'Hi {name}, thank you for shopping at {store}! If you were happy with us, could you spare a minute to leave a Google review? It really helps a small business: {link}',
+});
+
 function RuleForm({ rule, onSaved }) {
+  const { store } = useSession();
   const [f, setF] = useState({ enabled: rule.enabled, days: rule.days, message: rule.message });
   const meta = RULES[rule.kind];
   async function save(patch) {
     const row = { ...f, ...patch, days: Math.max(0, Math.min(730, +((patch?.days ?? f.days)) || 0)) };
-    const { error } = await supabase.from('reminder_rules').update(row).eq('store_id', rule.store_id).eq('kind', rule.kind);
+    const { error } = await supabase.from('reminder_rules').upsert({ store_id: rule.store_id, kind: rule.kind, ...row });
     if (error) toast(friendly(error)); else { toast('Rule saved'); onSaved(); }
   }
   return (
@@ -136,6 +152,7 @@ function RuleForm({ rule, onSaved }) {
       <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ink)' }}>Send
         <input type="number" min="0" max="730" value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} style={{ width: 80 }} aria-label="Days" /> {meta.unit}
       </label>
+      {rule.kind === 'review' && !store.settings?.review_url && <p className="small" style={{ margin: 0, color: 'var(--warn)' }}>Add your Google review link in <Link to="/settings">Settings → Loyalty, referrals and reviews</Link> first.</p>}
       <textarea value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} maxLength={1000} aria-label="Message" />
       <div className="row" style={{ alignItems: 'center' }}>
         <span className="small mut">Fills in {meta.vars}</span>

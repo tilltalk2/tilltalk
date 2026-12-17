@@ -78,6 +78,7 @@ export default function Staff() {
               <button className="chip" onClick={() => reset(m)}>Reset password</button>
               <button className="chip" onClick={() => setAsk(m)}>Remove</button>
             </div>
+            <Commission m={m} onSave={(pct) => update(m, { commission_pct: pct }, `${m.name}'s commission is now ${pct}%`)} />
           </div>
         ))}
         {!list.length && <p className="empty">No staff logins yet.</p>}
@@ -107,5 +108,17 @@ export default function Staff() {
       )}
       {ask && <Confirm text={`Remove ${ask.name}'s login? They won't be able to log in any more. Bills they made stay in your records.`} yes="Remove login" busy={busy} onYes={() => remove(ask)} onNo={() => setAsk(null)} />}
     </section>
+  );
+}
+
+function Commission({ m, onSave }) {
+  const [v, setV] = useState(String(+m.commission_pct || 0));
+  const changed = +v !== +m.commission_pct;
+  return (
+    <form className="row" style={{ alignItems: 'center', gap: 8 }} onSubmit={(e) => { e.preventDefault(); onSave(Math.max(0, Math.min(50, +v || 0))); }}>
+      <label className="small mut" style={{ flex: 1 }} htmlFor={'cm' + m.user_id}>Commission, % of their sales before GST</label>
+      <input id={'cm' + m.user_id} value={v} onChange={(e) => setV(e.target.value)} type="number" min="0" max="50" step="0.1" inputMode="decimal" style={{ width: 80 }} />
+      {changed && <button className="btn ghost fixed">Save</button>}
+    </form>
   );
 }

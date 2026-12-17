@@ -14,7 +14,7 @@ export default function Home() {
     (async () => {
       const since = new Date(startOfDay() - 40 * 864e5).toISOString();
       const [recent, credit, usage, alerts, due, stock] = await Promise.all([
-        supabase.from('bills').select('id,bill_no,total,advance,payment_mode,paid_at,cancelled_at,created_at,customer:customers(name)')
+        supabase.from('bills').select('id,bill_no,total,advance,payment_mode,paid_at,cancelled_at,created_at,customer:customers!bills_customer_id_fkey(name)')
           .eq('store_id', store.id).gte('created_at', since).order('created_at', { ascending: false }),
         supabase.from('bills').select('total,advance').eq('store_id', store.id).eq('payment_mode', 'Credit').is('paid_at', null).is('cancelled_at', null),
         supabase.rpc('store_usage', { p_store: store.id }),
@@ -68,6 +68,7 @@ export default function Home() {
         </Link>
       )}
       <Link className="btn" to="/bill/new"><Icon.bill /> New bill</Link>
+      {role !== 'owner' && <Clock />}
       <div className="tools">
         {[
           (store.packs || []).includes('jobs') && ['/orders', 'Orders' + (d.due ? ` (${d.due} due)` : '')],
@@ -75,6 +76,8 @@ export default function Home() {
           ['/offers', 'Offers'],
           ['/cash', 'Cash book'],
           ['/stock', 'Stock' + (d.low ? ` (${d.low} low)` : '')],
+          ['/quotes', 'Quotes'],
+          can('settings') && ['/staff-report', 'Staff report'],
           can('settings') && ['/gst', 'GST report'],
           role === 'owner' && ['/alerts', 'Alerts'],
         ].filter(Boolean).map(([to, l]) => <Link key={to} className="btn ghost" to={to}>{l}</Link>)}
@@ -104,4 +107,24 @@ export function BillRow({ b }) {
       <b style={b.cancelled_at ? { textDecoration: 'line-through', opacity: .6 } : null}>{inr(b.total)}</b>
     </Link>
   );
+}
+
+// Staff attendance: start and end the working day.
+function Clock() {
+  const { store, user } = useSession();
+  const [open, setOpen] = useState(undefined);
+  const [busy, setBusy] = useState(false);
+  const load = () => supabase.from('attendance').select('id,in_at').eq('store_id', store.id).eq('user_id', user.id).is('out_at', null).order('in_at', { ascending: false }).limit(1)
+    .then(({ data }) => setOpen(data?.[0] || null));
+  useEffect(() => { load(); }, [store.id]);
+  async function go() {
+    setBusy(true);
+    const { error } = await supabase.rpc('clock', { p_store: store.id });
+    setBusy(false);
+    if (!error) load();
+  }
+  if (open === undefined) return null;
+  return open
+    ? <button className="btn ghost" onClick={go} disabled={busy}>End my day (started {tstr(open.in_at)})</button>
+    : <button className="btn ghost" onClick={go} disabled={busy}>Start my day</button>;
 }

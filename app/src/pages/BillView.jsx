@@ -13,6 +13,9 @@ export function billText(b, store) {
   t += `\n*Total: ${inr(b.total)}* (${b.payment_mode}${b.payment_mode === 'Credit' && !b.paid_at ? ', pending' : ''})\nIncludes GST ${inr(b.gst_total)}${store.gstin ? ' · GSTIN ' + store.gstin : ''}\n`;
   if (+b.advance) t += `Advance paid earlier: ${inr(b.advance)} · Paid now: ${inr(b.total - b.advance)}\n`;
   if (b.payment_mode === 'Credit' && !b.paid_at && store.upi_id) t += `\nPay ${inr(b.total - b.advance)} by UPI to *${store.upi_id}*\n`;
+  if (b.points_used) t += `Points used: ${b.points_used}\n`;
+  if (b.customer && store.settings?.loyalty?.on && !b.cancelled_at) t += `${b.points_earned ? `Points earned: ${b.points_earned} · ` : ''}Your points: ${b.customer.points ?? 0}\n`;
+  if (b.customer?.ref_code && store.settings?.referral?.on && !b.cancelled_at) t += `\nRefer a friend: share your code *${b.customer.ref_code}*. They get ${inr(store.settings.referral.new_discount || 0)} off their first bill${store.settings.referral.referrer_points ? ` and you get ${store.settings.referral.referrer_points} points` : ''}.\n`;
   return t + '\nThank you for shopping with us!';
 }
 
@@ -49,7 +52,7 @@ export default function BillView() {
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const load = () => supabase.from('bills').select('*, bill_items(*), customer:customers(id,name,phone,gstin), offer:campaigns(name,code)').eq('id', id).single().then(({ data }) => setB(data || false));
+  const load = () => supabase.from('bills').select('*, bill_items(*), customer:customers!bills_customer_id_fkey(id,name,phone,gstin,points,ref_code), offer:campaigns(name,code)').eq('id', id).single().then(({ data }) => setB(data || false));
   useEffect(() => { load(); }, [id]);
 
   if (b === null) return <Loading />;

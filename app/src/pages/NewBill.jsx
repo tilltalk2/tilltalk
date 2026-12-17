@@ -13,6 +13,13 @@ export default function NewBill() {
   const { id: editId } = useParams();
   const [qs] = useSearchParams();
   const jobId = !editId ? qs.get('job') : null;
+  const quoteMode = !editId && qs.get('quote') === 'new';
+  const quoteId = !editId && qs.get('quote') && qs.get('quote') !== 'new' ? qs.get('quote') : null;
+  const [quote, setQuote] = useState(null);
+  const [days, setDays] = useState('15');
+  const [codeInfo, setCodeInfo] = useState(null);
+  const [usePts, setUsePts] = useState(false);
+  const loy = store.settings?.loyalty?.on ? { per: +store.settings.loyalty.earn_per || 100, val: +store.settings.loyalty.point_value || 1, min: +store.settings.loyalty.min_redeem || 0 } : null;
   const [job, setJob] = useState(null);
   const nav = useNavigate();
   const [products, setProducts] = useState(null);
@@ -36,7 +43,7 @@ export default function NewBill() {
   // Load the bill being edited
   useEffect(() => {
     if (!editId) return;
-    supabase.from('bills').select('*, bill_items(*), customer:customers(name,phone)').eq('id', editId).single().then(({ data }) => {
+    supabase.from('bills').select('*, bill_items(*), customer:customers!bills_customer_id_fkey(name,phone)').eq('id', editId).single().then(({ data }) => {
       if (!data) return;
       setCart(data.bill_items.map((i) => ({ pid: i.product_id || undefined, name: i.name, price: +i.price, qty: +i.qty, gst_rate: +i.gst_rate, cost: i.cost })));
       setDisc(+data.discount ? String(+data.discount) : '');
@@ -56,12 +63,35 @@ export default function NewBill() {
     });
   }, [jobId]);
 
+  // Bill a quote: its items, discount and customer
+  useEffect(() => {
+    if (!quoteId) return;
+    supabase.from('quotes').select('*, customer:customers(name,phone)').eq('id', quoteId).maybeSingle().then(({ data }) => {
+      if (!data) return;
+      setQuote(data);
+      setCart(data.items.map((i) => ({ pid: i.product_id || undefined, name: i.name, price: +i.price, qty: +i.qty, gst_rate: +i.gst_rate, cost: i.cost === '' ? undefined : i.cost })));
+      setDisc(+data.discount ? String(+data.discount) : '');
+      if (data.customer) { setPhone(data.customer.phone); setName(data.customer.name); }
+    });
+  }, [quoteId]);
+
+  // What a typed code means (offer or referral), checked as it's typed
+  useEffect(() => {
+    const c = code.trim();
+    if (!c || editId) { setCodeInfo(null); return; }
+    let live = true;
+    const tm = setTimeout(() => {
+      supabase.rpc('check_code', { p_store: store.id, p_code: c, p_phone: tenDigits(phone) || null }).then(({ data }) => live && setCodeInfo(data));
+    }, 350);
+    return () => { live = false; clearTimeout(tm); };
+  }, [code, phone, store.id]);
+
   // Look up the customer as the mobile number is typed
   useEffect(() => {
     const p = tenDigits(phone);
     if (p.length !== 10) { setFound(null); return; }
     let live = true;
-    supabase.from('customers').select('id,name').eq('store_id', store.id).eq('phone', p).maybeSingle().then(async ({ data }) => {
+    supabase.from('customers').select('id,name,points').eq('store_id', store.id).eq('phone', p).maybeSingle().then(async ({ data }) => {
       if (!live) return;
       if (!data) { setFound({ isNew: true }); return; }
       const { data: st } = await supabase.from('customer_stats').select('*').eq('customer_id', data.id).maybeSingle();
@@ -75,10 +105,14 @@ export default function NewBill() {
   const t = useMemo(() => {
     const sub = cart.reduce((a, i) => a + i.price * i.qty, 0);
     const d = Math.min(Math.max(0, +disc || 0), Math.max(sub, 0));
-    const total = sub - d, f = sub > 0 ? total / sub : 1;
+    const ref = codeInfo?.kind === 'referral' && codeInfo.ok ? Math.min(+codeInfo.discount || 0, sub - d) : 0;
+    let pts = 0;
+    if (loy && loy.val > 0 && usePts && found?.points >= Math.max(loy.min, 1) && !editId && !quoteMode) { pts = Math.min(found.points, Math.floor((sub - d - ref) / loy.val)); if (pts < loy.min) pts = 0; }
+    const off = d + ref + (loy ? pts * loy.val : 0);
+    const total = sub - Math.min(off, sub), f = sub > 0 ? total / sub : 1;
     const gst = cart.reduce((a, i) => a + (i.price * i.qty * f * i.gst_rate) / (100 + i.gst_rate), 0);
-    return { sub, d, total, gst };
-  }, [cart, disc]);
+    return { sub, d, ref, pts, off: Math.min(off, sub), total, gst };
+  }, [cart, disc, codeInfo, usePts, found, loy?.val]);
 
   const add = (p) => setCart((c) => {
     const ix = c.findIndex((i) => i.pid === p.id);
@@ -115,6 +149,7 @@ export default function NewBill() {
     const p = tenDigits(phone);
     if (p && p.length !== 10) { setErr('Enter a 10-digit mobile number, or leave it empty for a walk-in.'); return; }
     if (mode === 'Credit' && !p) { setErr('Credit bills need the customer\'s mobile number.'); return; }
+    if (quoteMode && !p) { setErr('Add the customer\'s mobile number to make a quote.'); return; }
     setBusy(true);
     const items = cart.map(({ pid, name, price, qty, gst_rate, cost }) => ({ name, price, qty, gst_rate, cost: cost ?? '', product_id: pid || '' }));
     if (editId) {
@@ -125,10 +160,18 @@ export default function NewBill() {
       nav(`/bill/${editId}`, { replace: true });
       return;
     }
+    if (quoteMode) {
+      const { data, error } = await supabase.rpc('create_quote', { p_store: store.id, p_items: items, p_discount: t.d, p_customer_phone: p, p_customer_name: name || null, p_valid_days: +days || 15 });
+      setBusy(false);
+      if (error) { setErr(friendly(error)); return; }
+      toast(`Quote #${data[0].quote_no} saved`);
+      nav(`/quotes/${data[0].quote_id}`, { replace: true });
+      return;
+    }
     const { data, error } = await supabase.rpc('create_bill', {
       p_store: store.id, p_items: items, p_discount: t.d, p_mode: mode,
       p_customer_phone: p || null, p_customer_name: name || null, p_offer_code: code.trim() || null,
-      p_job: job ? job.id : null,
+      p_job: job ? job.id : null, p_quote: quote ? quote.id : null, p_redeem: t.pts,
     });
     setBusy(false);
     if (error) { setErr(friendly(error)); return; }
@@ -140,7 +183,8 @@ export default function NewBill() {
   return (
     <>
       {scan && <Scanner keepOpen title="Scan items" onCode={onScan} onClose={() => setScan(false)} />}
-      <h2>{editId ? 'Edit bill' : job ? `Bill order #${job.job_no}` : 'New bill'}</h2>
+      <h2>{editId ? 'Edit bill' : job ? `Bill order #${job.job_no}` : quoteMode ? 'New quote' : quote ? `Bill quote #${quote.quote_no}` : 'New bill'}</h2>
+      {quoteMode && <p className="note">A quote doesn't count as a sale. Send it to the customer, and turn it into a bill when they buy.</p>}
       {job && +job.advance > 0 && <p className="note">Advance of {inr(job.advance)} already paid, so collect {inr(Math.max(0, t.total - job.advance))} now.</p>}
       <div className="grid2">
         <label>Customer mobile<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="Leave empty for walk-in" autoComplete="off" /></label>
@@ -148,7 +192,7 @@ export default function NewBill() {
       </div>
       {found && <p className="small mut" style={{ margin: '-8px 0 0' }}>
         {found.isNew ? 'New customer: they\'ll be saved with this bill.'
-          : `Returning customer · ${found.stats?.visits || 0} visits · spent ${inr(found.stats?.spent || 0)}${+found.stats?.credit_due ? ` · ${inr(found.stats.credit_due)} credit pending` : ''}`}
+          : `Returning customer · ${found.stats?.visits || 0} visits · spent ${inr(found.stats?.spent || 0)}${+found.stats?.credit_due ? ` · ${inr(found.stats.credit_due)} credit pending` : ''}${loy ? ` · ${found.points || 0} points` : ''}`}
       </p>}
 
       <section style={{ display: 'grid', gap: 8 }}>
@@ -187,19 +231,28 @@ export default function NewBill() {
 
       <div className="grid2">
         <label>Discount (₹)<input value={disc} onChange={(e) => setDisc(e.target.value)} type="number" min="0" inputMode="decimal" /></label>
-        {!editId && <label>Offer code<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Optional" autoComplete="off" /></label>}
+        {!editId && !quoteMode && <label>Offer or referral code<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Optional" autoComplete="off" />
+          {codeInfo && <span className="small" style={{ color: codeInfo.kind === 'offer' || codeInfo.ok ? 'var(--good)' : 'var(--warn)' }}>
+            {codeInfo.kind === 'offer' ? `Offer: ${codeInfo.name}` : codeInfo.kind === 'referral' ? (codeInfo.ok ? `Referred by ${codeInfo.from}: ${inr(codeInfo.discount)} off` : codeInfo.why) : codeInfo.why || 'No offer or referral with this code'}
+          </span>}
+        </label>}
+        {quoteMode && <label>Quote valid for (days)<input value={days} onChange={(e) => setDays(e.target.value)} type="number" min="1" max="90" inputMode="numeric" /></label>}
+        {loy && !editId && !quoteMode && found?.points >= Math.max(loy.min, 1) && (
+          <label className="sw"><input type="checkbox" checked={usePts} onChange={(e) => setUsePts(e.target.checked)} /> Use {found.points} points ({inr(found.points * loy.val)} off)</label>
+        )}
         <div style={{ display: 'grid', gap: 4 }}>
-          <span className="small mut">Payment</span>
-          <div className="seg">{['Cash', 'UPI', 'Card', 'Credit'].map((m) => <button key={m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{m}</button>)}</div>
+          {!quoteMode && <span className="small mut">Payment</span>}
+          {!quoteMode && <div className="seg">{['Cash', 'UPI', 'Card', 'Credit'].map((m) => <button key={m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{m}</button>)}</div>}
         </div>
       </div>
       {err && <p className="err">{err}</p>}
       <div className="total">
         <div>
-          <div className="small mut">{t.d ? `After ${inr(t.d)} off · ` : ''}incl. GST {inr(t.gst)}</div>
+          <div className="small mut">{t.off ? `After ${inr(t.off)} off${t.pts ? ` (${t.pts} points)` : ''} · ` : ''}incl. GST {inr(t.gst)}</div>
+          {loy && !editId && !quoteMode && tenDigits(phone).length === 10 && <div className="small mut">Earns {Math.floor(t.total / loy.per)} points</div>}
           <div className="big">{inr(t.total)}</div>
         </div>
-        <button className="btn" onClick={save} disabled={!cart.length || busy}>{busy ? 'Saving…' : editId ? 'Save changes' : 'Save bill'}</button>
+        <button className="btn" onClick={save} disabled={!cart.length || busy}>{busy ? 'Saving…' : editId ? 'Save changes' : quoteMode ? 'Save quote' : 'Save bill'}</button>
       </div>
     </>
   );

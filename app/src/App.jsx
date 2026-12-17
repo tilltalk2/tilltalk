@@ -19,6 +19,8 @@ import Alerts from './pages/Alerts.jsx';
 import ImportCustomers from './pages/ImportCustomers.jsx';
 import Stock, { StockItem, NewPurchase, PurchaseView } from './pages/Stock.jsx';
 import GstReport from './pages/GstReport.jsx';
+import Quotes, { QuoteView } from './pages/Quotes.jsx';
+import StaffReport from './pages/StaffReport.jsx';
 
 export default function App() {
   const s = useSession();
@@ -98,6 +100,9 @@ export default function App() {
           <Route path="/stock/item/:id" element={<StockItem />} />
           <Route path="/stock/purchase/new" element={s.can('settings') ? <NewPurchase /> : <Navigate to="/stock" />} />
           <Route path="/stock/purchase/:id" element={s.can('settings') ? <PurchaseView /> : <Navigate to="/stock" />} />
+          <Route path="/quotes" element={<Quotes />} />
+          <Route path="/quotes/:id" element={<QuoteView />} />
+          <Route path="/staff-report" element={s.can('settings') ? <StaffReport /> : <Navigate to="/" />} />
           <Route path="/gst" element={s.can('settings') ? <GstReport /> : <Navigate to="/" />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/reminders" element={<Reminders />} />

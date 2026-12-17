@@ -63,5 +63,6 @@ export const RULES = {
   repeat:  { title: 'Repeat-purchase reminders', unit: 'day(s) before they usually buy an item again', cat: 'mkt', vars: '{name}, {store}, {item}' },
   winback: { title: 'Win back customers who stopped coming', unit: 'days without a visit', cat: 'mkt', vars: '{name}, {store}, {days}' },
   bday:    { title: 'Birthday wishes', unit: 'day(s) before the birthday', cat: 'mkt', vars: '{name}, {store}' },
+  review:  { title: 'Ask for a Google review', unit: 'day(s) after a purchase (once every 4 months per customer)', cat: 'util', vars: '{name}, {store}, {link}' },
   due:     { title: 'Payment due (credit / udhaar)', unit: 'days, repeating, while a credit bill is unpaid', cat: 'util', vars: '{name}, {store}, {amount}, {date}, {upi}' },
 };

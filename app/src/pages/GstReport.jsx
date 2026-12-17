@@ -62,7 +62,7 @@ export default function GstReport() {
       ...g.hsn.map((x) => [x.hsn || '', x.hsn ? '' : `No HSN set (e.g. ${x.name})`, 'OTH-OTHERS', +x.qty, r2(x.value), +x.rate, r2(x.taxable), '0.00', r2(x.tax / 2), r2(x.tax / 2), '0.00'])]);
   }
   async function dlRegister() {
-    const { data } = await supabase.from('bills').select('bill_no,created_at,total,gst_total,discount,payment_mode,cancelled_at,customer:customers(name,phone,gstin)')
+    const { data } = await supabase.from('bills').select('bill_no,created_at,total,gst_total,discount,payment_mode,cancelled_at,customer:customers!bills_customer_id_fkey(name,phone,gstin)')
       .eq('store_id', store.id).gte('created_at', new Date(range.from + 'T00:00:00+05:30').toISOString()).lte('created_at', new Date(range.to + 'T23:59:59.999+05:30').toISOString())
       .order('bill_no').limit(20000);
     download(`Sales_register_${tag}.csv`, [['Bill no', 'Date', 'Customer', 'Mobile', 'Customer GSTIN', 'Bill value', 'Taxable value', 'CGST', 'SGST', 'Total GST', 'Discount', 'Payment', 'Status'],
