@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase, friendly } from '../lib/supabase.js';
 import { useSession, toast } from '../lib/session.jsx';
 import { inr, STORE_TYPES, GST_RATES } from '../lib/format.js';
+import Staff from './Staff.jsx';
 
 export default function Settings() {
   const s = useSession();
@@ -11,6 +12,7 @@ export default function Settings() {
       <h2>Settings</h2>
       <Account />
       {s.can('plan') && <Plan />}
+      {s.can('staff') && <Staff />}
       {s.can('settings') && <Profile store={store} onSaved={s.refresh} />}
       {s.can('settings') && <Products storeId={store.id} />}
       <button className="btn ghost" onClick={() => supabase.auth.signOut()}>Log out</button>

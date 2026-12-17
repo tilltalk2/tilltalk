@@ -55,3 +55,12 @@ In **SQL Editor** → **New query**, paste `supabase/migrations/20261217000002_c
 ## Changing plans and prices later
 
 Plans live in the `plans` table. Change prices and limits there (Table Editor → `plans`), or later from the admin screen in the app.
+
+## 7. Deploy the "staff" server function (for staff logins and password resets)
+
+1. Open `supabase/functions/staff/index.ts` in your GitHub repository and click **Copy raw file** (top right of the file).
+2. In Supabase: **Edge Functions** → **Deploy a new function** → **Via Editor**.
+3. Name the function exactly `staff`.
+4. Delete the example code in the editor, paste the copied code, and click **Deploy function**. Wait for the success message (10–30 seconds).
+
+You don't need to add any keys: the function reads Supabase's secret key itself, inside Supabase.

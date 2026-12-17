@@ -38,7 +38,7 @@ export default function Login() {
         {err && <p className="err">{err}</p>}
         <button className="btn" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
         <Link className="btn ghost" to="/register">Register a new store</Link>
-        <p className="small mut" style={{ margin: 0 }}>Staff log in with their own mobile number. Forgot your password? Store owners: contact TillTalk support. Staff: ask your store owner.</p>
+        <p className="small mut" style={{ margin: 0 }}>Staff log in with their own mobile number. Forgot your password? Store owners: contact TillTalk support. Staff: ask your store owner to reset it.</p>
       </form>
     </div>
   );

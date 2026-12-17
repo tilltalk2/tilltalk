@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { supabase, friendly } from '../lib/supabase.js';
+import { supabase, friendly, staffFn } from '../lib/supabase.js';
 import { useSession, toast } from '../lib/session.jsx';
 import { inr, dstr } from '../lib/format.js';
 import { Loading, Confirm } from '../lib/ui.jsx';
@@ -15,6 +15,11 @@ export default function Admin() {
   const [usage, setUsage] = useState({});
   const [q, setQ] = useState('');
   const [ask, setAsk] = useState(null);
+  const [pw, setPw] = useState(null);
+  async function resetOwner(x) {
+    try { const r = await staffFn({ action: 'admin_reset_owner', store_id: x.id }); setPw({ name: x.name, phone: x.phone, pw: r.password }); }
+    catch (er) { toast(er.message); }
+  }
 
   async function load() {
     const [{ data: st }, { data: pl }] = await Promise.all([
@@ -103,7 +108,7 @@ export default function Admin() {
             const u = usage[x.id];
             return (
               <tr key={x.id}>
-                <td data-l="Store"><b>{x.name}</b><div className="small mut">{x.owner_name} · {x.type}{x.city ? ' · ' + x.city : ''} · {x.phone}<br />since {dstr(x.created_at)}{x.gstin ? ' · GSTIN ' + x.gstin : ''}</div></td>
+                <td data-l="Store"><b>{x.name}</b><div className="small mut">{x.owner_name} · {x.type}{x.city ? ' · ' + x.city : ''} · {x.phone}<br />since {dstr(x.created_at)}{x.gstin ? ' · GSTIN ' + x.gstin : ''}</div><button className="chip" style={{ marginTop: 6 }} onClick={() => resetOwner(x)}>Reset owner password</button></td>
                 <td data-l="Plan"><select value={x.plan_id} onChange={(e) => setPlan(x.id, e.target.value, null)} aria-label={`Plan for ${x.name}`}>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></td>
                 <td data-l="Status">
                   <select value={x.status} onChange={(e) => setPlan(x.id, null, e.target.value)} aria-label={`Status for ${x.name}`}>{['pending', 'trial', 'active', 'suspended'].map((t) => <option key={t} value={t}>{t === 'pending' ? 'waiting' : t}</option>)}</select>
@@ -125,6 +130,15 @@ export default function Admin() {
     </section>
 
     <Plans plans={plans} onSaved={load} />
+    {pw && (
+      <div className="modal" role="dialog" aria-modal="true">
+        <div className="card">
+          <p style={{ margin: 0 }}>New password for the owner of <b>{pw.name}</b> (login {pw.phone}). Share it with them and ask them to change it in Settings. It won't be shown again.</p>
+          <p className="big" style={{ margin: 0, letterSpacing: '.06em' }}>{pw.pw}</p>
+          <button className="btn" onClick={() => setPw(null)}>Done</button>
+        </div>
+      </div>
+    )}
     {ask && <Confirm
       text={ask.to === 'suspended'
         ? (ask.x.status === 'pending' ? `Reject ${ask.x.name}? The store is put on hold and can't be used. You can release it later if you change your mind.` : `Suspend ${ask.x.name}? The owner and all staff are locked out straight away. Their data is kept, and you can release the store at any time.`)

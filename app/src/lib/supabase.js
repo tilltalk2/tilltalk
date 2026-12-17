@@ -36,3 +36,15 @@ export function friendly(err) {
   if (/duplicate key.*customers_store_id_phone/i.test(m)) return 'A customer with this mobile number already exists.';
   return m.replace(/^.*?ERROR:\s*/, '');
 }
+
+// Call the "staff" server function and turn its errors into plain text.
+export async function staffFn(body) {
+  const { data, error } = await supabase.functions.invoke('staff', { body });
+  if (error) {
+    let msg = error.message;
+    try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch { /* keep message */ }
+    if (/Failed to send|not found|404/i.test(msg)) msg = 'The staff function isn\'t set up in Supabase yet (see SETUP.md, step 7).';
+    throw new Error(msg);
+  }
+  return data;
+}
