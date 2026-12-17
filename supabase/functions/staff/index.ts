@@ -65,8 +65,11 @@ Deno.serve(async (req) => {
     }
 
     // --- Store owner actions ----------------------------------------------
-    const { data: me } = await admin.from('members').select('role,active').eq('store_id', storeId).eq('user_id', user.id).maybeSingle();
-    const { data: store } = await admin.from('stores').select('id,status,plan:plans(max_staff)').eq('id', storeId).maybeSingle();
+    const { data: me, error: meErr } = await admin.from('members').select('role,active').eq('store_id', storeId).eq('user_id', user.id).maybeSingle();
+    if (meErr) throw meErr;
+    // stores links to plans twice (plan_id and requested_plan_id), so name the link.
+    const { data: store, error: stErr } = await admin.from('stores').select('id,status,plan:plans!stores_plan_id_fkey(max_staff)').eq('id', storeId).maybeSingle();
+    if (stErr) throw stErr;
     if (!store || !me || me.role !== 'owner' || !me.active) return json({ error: 'Only the store owner can manage staff logins.' }, 403);
     if (store.status === 'pending' || store.status === 'suspended') return json({ error: 'This store isn\'t active, so staff can\'t be added.' }, 403);
 
@@ -118,6 +121,7 @@ Deno.serve(async (req) => {
     return json({ error: 'Unknown action.' }, 400);
   } catch (e) {
     console.error(e);
-    return json({ error: 'Something went wrong. Please try again.' }, 500);
+    const detail = (e && typeof e === 'object' && 'message' in e) ? String((e as { message: unknown }).message) : String(e);
+    return json({ error: 'Something went wrong. Please try again.', detail }, 500);
   }
 });
