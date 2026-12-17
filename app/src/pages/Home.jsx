@@ -6,22 +6,23 @@ import { inr, dstr, tstr, ago, startOfDay, MONTHS } from '../lib/format.js';
 import { Icon, Loading } from '../lib/ui.jsx';
 
 export default function Home() {
-  const { store, role } = useSession();
+  const { store, role, can } = useSession();
   const [d, setD] = useState(null);
 
   useEffect(() => {
     let live = true;
     (async () => {
       const since = new Date(startOfDay() - 40 * 864e5).toISOString();
-      const [recent, credit, usage, alerts, due] = await Promise.all([
+      const [recent, credit, usage, alerts, due, stock] = await Promise.all([
         supabase.from('bills').select('id,bill_no,total,advance,payment_mode,paid_at,cancelled_at,created_at,customer:customers(name)')
           .eq('store_id', store.id).gte('created_at', since).order('created_at', { ascending: false }),
         supabase.from('bills').select('total,advance').eq('store_id', store.id).eq('payment_mode', 'Credit').is('paid_at', null).is('cancelled_at', null),
         supabase.rpc('store_usage', { p_store: store.id }),
         role === 'owner' ? supabase.from('alerts').select('id,text').eq('store_id', store.id).is('read_at', null).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
         (store.packs || []).includes('jobs') ? supabase.from('jobs').select('id', { count: 'exact', head: true }).eq('store_id', store.id).in('status', ['Received', 'In progress']).lte('due_on', new Date().toISOString().slice(0, 10)) : Promise.resolve({ count: 0 }),
+        supabase.from('products').select('stock,low_at').eq('store_id', store.id).eq('active', true).not('stock', 'is', null).not('low_at', 'is', null).limit(5000),
       ]);
-      if (live) setD({ bills: recent.data || [], credit: credit.data || [], usage: usage.data?.[0] || null, alerts: alerts.data || [], due: due.count || 0, error: recent.error });
+      if (live) setD({ bills: recent.data || [], credit: credit.data || [], usage: usage.data?.[0] || null, alerts: alerts.data || [], due: due.count || 0, low: (stock.data || []).filter((p) => +p.stock <= +p.low_at).length, error: recent.error });
     })();
     return () => { live = false; };
   }, [store.id]);
@@ -62,7 +63,7 @@ export default function Home() {
       </div>
       {d.alerts.length > 0 && (
         <Link className="card" to="/alerts" style={{ textDecoration: 'none', color: 'inherit', borderColor: 'var(--acc)' }}>
-          <b style={{ color: 'var(--acc)' }}>{d.alerts.length} new alert{d.alerts.length === 1 ? '' : 's'} about your staff</b>
+          <b style={{ color: 'var(--acc)' }}>{d.alerts.length} new alert{d.alerts.length === 1 ? '' : 's'}</b>
           <span className="small mut">{d.alerts[0].text}</span>
         </Link>
       )}
@@ -73,6 +74,8 @@ export default function Home() {
           ['/reminders', 'Reminders'],
           ['/offers', 'Offers'],
           ['/cash', 'Cash book'],
+          ['/stock', 'Stock' + (d.low ? ` (${d.low} low)` : '')],
+          can('settings') && ['/gst', 'GST report'],
           role === 'owner' && ['/alerts', 'Alerts'],
         ].filter(Boolean).map(([to, l]) => <Link key={to} className="btn ghost" to={to}>{l}</Link>)}
       </div>

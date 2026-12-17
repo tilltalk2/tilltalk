@@ -26,7 +26,7 @@ export default function CustomerView() {
     ]);
     if (!cu) { setC(false); return; }
     setC({ ...cu, s: st || {}, bills: (bills || []).map((b) => ({ ...b, customer: { name: cu.name } })) });
-    setF({ name: cu.name, phone: cu.phone, bm: cu.birth_month || '', bd: cu.birth_day || '', opted_out: cu.opted_out, sms_only: cu.sms_only });
+    setF({ name: cu.name, phone: cu.phone, bm: cu.birth_month || '', bd: cu.birth_day || '', opted_out: cu.opted_out, sms_only: cu.sms_only, gstin: cu.gstin || '' });
     setMsg(`Hi ${cu.name.split(' ')[0]}, `);
   }
   useEffect(() => { load(); }, [id]);
@@ -38,8 +38,10 @@ export default function CustomerView() {
     e.preventDefault();
     const phone = tenDigits(f.phone);
     if (phone.length < 10) { toast('Enter a 10-digit mobile number'); return; }
+    const gstin = f.gstin.trim().toUpperCase();
+    if (gstin && !/^[0-9A-Z]{15}$/.test(gstin)) { toast('A GSTIN has 15 letters and digits.'); return; }
     const { error } = await supabase.from('customers').update({
-      name: f.name.trim(), phone, birth_month: f.bm ? +f.bm : null, birth_day: f.bd ? +f.bd : null, opted_out: f.opted_out, sms_only: f.sms_only,
+      name: f.name.trim(), phone, gstin, birth_month: f.bm ? +f.bm : null, birth_day: f.bd ? +f.bd : null, opted_out: f.opted_out, sms_only: f.sms_only,
     }).eq('id', c.id);
     if (error) toast(friendly(error)); else { toast('Saved'); load(); }
   }
@@ -59,7 +61,7 @@ export default function CustomerView() {
         {+c.s.credit_due > 0 && <div className="kpi hot"><span className="small mut">Credit pending</span><b>{inr(c.s.credit_due)}</b></div>}
       </div>
       {+c.s.credit_due > 0 && store.upi_id && <button className="btn" onClick={() => setQr(true)}>Collect {inr(c.s.credit_due)} by UPI QR</button>}
-      {+c.prev_visits > 0 && <p className="small mut" style={{ margin: 0 }}>Includes history from before TillTalk: {inr(c.prev_spend)} over {c.prev_visits} visits.</p>}
+      {(+c.prev_visits > 0 || +c.prev_spend > 0) && <p className="small mut" style={{ margin: 0 }}>Includes history from before TillTalk: {inr(c.prev_spend)}{+c.prev_visits > 0 ? ` over ${c.prev_visits} visits` : ''}.</p>}
 
       <form className="card" onSubmit={save}>
         <p className="small mut" style={{ margin: 0 }}>{c.consent_at ? `Agreed to WhatsApp messages on ${dstr(c.consent_at)} (${c.consent_via}).` : 'Consent to messages not recorded yet.'}</p>
@@ -68,6 +70,7 @@ export default function CustomerView() {
           <label>Mobile<input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} inputMode="tel" required /></label>
           <label>Birthday month<select value={f.bm} onChange={(e) => setF({ ...f, bm: e.target.value })}><option value="">—</option>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
           <label>Birthday day<input value={f.bd} onChange={(e) => setF({ ...f, bd: e.target.value })} type="number" min="1" max="31" inputMode="numeric" /></label>
+          <label>GSTIN (businesses only)<input value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value })} maxLength={15} placeholder="Optional" autoComplete="off" /></label>
         </div>
         <label className="sw"><input type="checkbox" checked={f.opted_out} onChange={(e) => setF({ ...f, opted_out: e.target.checked })} /> Opted out of offers and reminders</label>
         <label className="sw"><input type="checkbox" checked={f.sms_only} onChange={(e) => setF({ ...f, sms_only: e.target.checked })} /> Not on WhatsApp: send messages by SMS</label>

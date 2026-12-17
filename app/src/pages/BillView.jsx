@@ -7,7 +7,7 @@ import { inr, dstr, tstr, waLink } from '../lib/format.js';
 import { Back, Confirm, Loading, Icon } from '../lib/ui.jsx';
 
 export function billText(b, store) {
-  let t = `*${store.name}*\nBill #${b.bill_no} · ${dstr(b.created_at)}\n${b.customer ? 'Customer: ' + b.customer.name + '\n' : ''}\n`;
+  let t = `*${store.name}*\nBill #${b.bill_no} · ${dstr(b.created_at)}\n${b.customer ? 'Customer: ' + b.customer.name + (b.customer.gstin ? ' · GSTIN ' + b.customer.gstin : '') + '\n' : ''}\n`;
   for (const i of b.bill_items) t += `${i.name} x${+i.qty} = ${inr(i.price * i.qty)}\n`;
   if (+b.discount) t += `Discount: -${inr(b.discount)}\n`;
   t += `\n*Total: ${inr(b.total)}* (${b.payment_mode}${b.payment_mode === 'Credit' && !b.paid_at ? ', pending' : ''})\nIncludes GST ${inr(b.gst_total)}${store.gstin ? ' · GSTIN ' + store.gstin : ''}\n`;
@@ -49,7 +49,7 @@ export default function BillView() {
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const load = () => supabase.from('bills').select('*, bill_items(*), customer:customers(id,name,phone), offer:campaigns(name,code)').eq('id', id).single().then(({ data }) => setB(data || false));
+  const load = () => supabase.from('bills').select('*, bill_items(*), customer:customers(id,name,phone,gstin), offer:campaigns(name,code)').eq('id', id).single().then(({ data }) => setB(data || false));
   useEffect(() => { load(); }, [id]);
 
   if (b === null) return <Loading />;

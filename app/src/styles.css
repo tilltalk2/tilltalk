@@ -75,3 +75,8 @@ table select{min-height:38px;padding:6px 8px;font-size:14px}
 .auth{max-width:1040px;margin:0 auto;padding:32px 16px 48px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:28px;align-items:center}
 .hero h1{font-size:clamp(44px,9vw,72px);font-weight:300;letter-spacing:-.02em}
 .hero p{font-size:18px;max-width:30em}
+.chip.low{border-color:var(--warn)}.chip .st{display:block;font-size:11px;color:var(--mut)}.chip.low .st{color:var(--warn)}
+.chip.out{opacity:.6}
+table.t{width:100%;border-collapse:collapse;font-size:14px}table.t th,table.t td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}table.t th:first-child,table.t td:first-child{text-align:left;white-space:normal}table.t th{color:var(--mut);font-weight:500;font-size:12px}
+.scroll{overflow-x:auto}
+details summary{cursor:pointer;color:var(--mut)}

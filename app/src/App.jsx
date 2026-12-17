@@ -16,6 +16,9 @@ import Offers, { OfferView } from './pages/Offers.jsx';
 import Orders, { OrderView } from './pages/Orders.jsx';
 import CashBook from './pages/CashBook.jsx';
 import Alerts from './pages/Alerts.jsx';
+import ImportCustomers from './pages/ImportCustomers.jsx';
+import Stock, { StockItem, NewPurchase, PurchaseView } from './pages/Stock.jsx';
+import GstReport from './pages/GstReport.jsx';
 
 export default function App() {
   const s = useSession();
@@ -89,7 +92,13 @@ export default function App() {
           <Route path="/bill/:id/edit" element={<NewBill key="edit" />} />
           <Route path="/bill/:id" element={<BillView />} />
           <Route path="/customers" element={<Customers />} />
+          <Route path="/customers/import" element={s.can('settings') ? <ImportCustomers /> : <Navigate to="/customers" />} />
           <Route path="/customers/:id" element={<CustomerView />} />
+          <Route path="/stock" element={<Stock />} />
+          <Route path="/stock/item/:id" element={<StockItem />} />
+          <Route path="/stock/purchase/new" element={s.can('settings') ? <NewPurchase /> : <Navigate to="/stock" />} />
+          <Route path="/stock/purchase/:id" element={s.can('settings') ? <PurchaseView /> : <Navigate to="/stock" />} />
+          <Route path="/gst" element={s.can('settings') ? <GstReport /> : <Navigate to="/" />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/reminders" element={<Reminders />} />
           <Route path="/offers" element={<Offers />} />

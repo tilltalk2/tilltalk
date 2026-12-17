@@ -1,0 +1,117 @@
+import { useEffect, useState } from 'react';
+import { supabase, friendly } from '../lib/supabase.js';
+import { toast } from '../lib/session.jsx';
+import { inr, GST_RATES } from '../lib/format.js';
+import Scanner from '../lib/Scanner.jsx';
+
+const blank = { name: '', price: '', cost: '', gst: '5', hsn: '', barcode: '', unit: '', track: false, stock: '', low: '' };
+const fmt = (n) => (n == null ? '' : String(+n));
+
+// Products and prices, with barcode, HSN and stock tracking (Settings).
+export default function Products({ storeId }) {
+  const [list, setList] = useState([]);
+  const [edit, setEdit] = useState(null);     // null, 'new' or a product
+  const [q, setQ] = useState('');
+  const load = () => supabase.from('products').select('*').eq('store_id', storeId).eq('active', true).order('name').then(({ data }) => setList(data || []));
+  useEffect(() => { load(); }, [storeId]);
+
+  async function remove(p) {
+    const { error } = await supabase.from('products').update({ active: false }).eq('id', p.id);
+    if (error) toast(friendly(error)); else { setEdit(null); load(); }
+  }
+  const ql = q.trim().toLowerCase();
+  const shown = list.filter((p) => !ql || p.name.toLowerCase().includes(ql) || (p.barcode || '').includes(ql));
+
+  return (
+    <section className="card">
+      <div className="row" style={{ alignItems: 'center' }}>
+        <h3 style={{ flex: 1 }}>Products and prices</h3>
+        <button className="btn ghost" onClick={() => setEdit('new')}>Add product</button>
+      </div>
+      {list.length > 8 && <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search products" aria-label="Search products" />}
+      <div className="list">
+        {shown.map((p) => (
+          <button className="item" key={p.id} onClick={() => setEdit(p)} style={{ textAlign: 'left', width: '100%', background: 'none', border: 0, color: 'inherit', font: 'inherit' }}>
+            <div className="grow">{p.name}
+              <div className="small mut">
+                {p.cost != null ? 'Cost ' + inr(p.cost) + ' · ' : ''}GST {+p.gst_rate}%{p.hsn ? ' · HSN ' + p.hsn : ''}{p.barcode ? ' · barcode' : ''}
+                {p.stock != null && <> · <span style={{ color: p.low_at != null && +p.stock <= +p.low_at ? 'var(--warn)' : undefined }}>{+p.stock} {p.unit || 'in stock'}</span></>}
+              </div>
+            </div>
+            <b>{inr(p.price)}</b>
+          </button>
+        ))}
+        {!list.length && <p className="empty">No products yet.</p>}
+      </div>
+      <span className="small mut">Prices include GST. Since September 2025 the main GST rates are 0%, 5%, 18% and 40% (3% for gold). Check the right rate and HSN code for each item with your accountant.</span>
+      {edit && <ProductForm storeId={storeId} p={edit === 'new' ? null : edit} onDone={() => { setEdit(null); load(); }} onRemove={remove} onClose={() => setEdit(null)} all={list} />}
+    </section>
+  );
+}
+
+function ProductForm({ storeId, p, onDone, onRemove, onClose, all }) {
+  const [f, setF] = useState(p ? {
+    name: p.name, price: fmt(p.price), cost: fmt(p.cost), gst: String(+p.gst_rate), hsn: p.hsn || '', barcode: p.barcode || '', unit: p.unit || '',
+    track: p.stock != null, stock: fmt(p.stock), low: fmt(p.low_at),
+  } : blank);
+  const [scan, setScan] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+
+  async function save(e) {
+    e.preventDefault(); setErr('');
+    const code = f.barcode.trim();
+    if (code && all.some((x) => x.barcode === code && x.id !== p?.id)) { setErr('Another product already has this barcode.'); return; }
+    if (f.hsn && !/^\d{4,8}$/.test(f.hsn.trim())) { setErr('HSN codes are 4 to 8 digits.'); return; }
+    const row = {
+      name: f.name.trim(), price: +f.price, cost: f.cost === '' ? null : +f.cost, gst_rate: +f.gst,
+      hsn: f.hsn.trim(), barcode: code || null, unit: f.unit.trim(),
+      stock: f.track ? +f.stock || 0 : null, low_at: f.track && f.low !== '' ? +f.low : null,
+    };
+    if (p && p.stock != null && f.track && +f.stock === +p.stock) delete row.stock;   // unchanged: don't overwrite sales made meanwhile
+    setBusy(true);
+    const { error } = p ? await supabase.from('products').update(row).eq('id', p.id) : await supabase.from('products').insert({ ...row, store_id: storeId });
+    setBusy(false);
+    if (error) { setErr(friendly(error)); return; }
+    toast(p ? 'Product updated' : 'Product added');
+    onDone();
+  }
+
+  return (
+    <div className="modal" role="dialog" aria-modal="true" aria-label={p ? 'Edit product' : 'Add product'}>
+      <form className="card" onSubmit={save} style={{ maxHeight: '90vh', overflowY: 'auto' }}>
+        <h3>{p ? 'Edit product' : 'Add product'}</h3>
+        <label>Name<input value={f.name} onChange={set('name')} required maxLength={80} /></label>
+        <div className="grid2">
+          <label>Price incl. GST (₹)<input value={f.price} onChange={set('price')} type="number" step="0.01" min="0" inputMode="decimal" required /></label>
+          <label>Cost price (₹, optional)<input value={f.cost} onChange={set('cost')} type="number" step="0.01" min="0" inputMode="decimal" /></label>
+          <label>GST rate<select value={f.gst} onChange={set('gst')}>{GST_RATES.map((g) => <option key={g} value={g}>{g}%</option>)}</select></label>
+          <label>HSN code<input value={f.hsn} onChange={set('hsn')} inputMode="numeric" placeholder="Optional" maxLength={8} /></label>
+        </div>
+        <label>Barcode
+          <div className="row" style={{ gap: 8 }}>
+            <input value={f.barcode} onChange={set('barcode')} placeholder="Scan or type" style={{ flex: 1 }} autoComplete="off" />
+            <button type="button" className="btn ghost" onClick={() => setScan(true)}>Scan</button>
+          </div>
+        </label>
+        <label className="sw">
+          <input type="checkbox" checked={f.track} onChange={set('track')} /> Keep count of stock
+        </label>
+        {f.track && <div className="grid2">
+          <label>{p?.stock != null ? 'In stock now' : 'Stock you have now'}<input value={f.stock} onChange={set('stock')} type="number" step="any" inputMode="decimal" /></label>
+          <label>Warn me at<input value={f.low} onChange={set('low')} type="number" step="any" min="0" inputMode="decimal" placeholder="e.g. 5" /></label>
+          <label>Unit<input value={f.unit} onChange={set('unit')} placeholder="pcs, kg, packs" maxLength={12} /></label>
+        </div>}
+        {f.track && <p className="small mut" style={{ margin: 0 }}>Sales take stock out automatically; purchases you record in Stock add it back.</p>}
+        {err && <p className="err">{err}</p>}
+        <div className="row">
+          <button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+          <button type="button" className="btn ghost" onClick={onClose}>Close</button>
+          {p && <button type="button" className="btn danger" onClick={() => onRemove(p)}>Remove</button>}
+        </div>
+        {scan && <Scanner onCode={(c) => setF((x) => ({ ...x, barcode: c }))} onClose={() => setScan(false)} />}
+      </form>
+    </div>
+  );
+}

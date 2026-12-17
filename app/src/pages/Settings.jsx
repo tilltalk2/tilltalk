@@ -1,3 +1,4 @@
+import Products from './Products.jsx';
 import { useEffect, useState } from 'react';
 import { supabase, friendly } from '../lib/supabase.js';
 import { useSession, toast } from '../lib/session.jsx';
@@ -116,41 +117,3 @@ function Profile({ store, onSaved }) {
   );
 }
 
-function Products({ storeId }) {
-  const [list, setList] = useState([]);
-  const [f, setF] = useState({ name: '', price: '', cost: '', gst: '5' });
-  const load = () => supabase.from('products').select('*').eq('store_id', storeId).eq('active', true).order('name').then(({ data }) => setList(data || []));
-  useEffect(() => { load(); }, [storeId]);
-  async function add(e) {
-    e.preventDefault();
-    const { error } = await supabase.from('products').insert({ store_id: storeId, name: f.name.trim(), price: +f.price, cost: f.cost === '' ? null : +f.cost, gst_rate: +f.gst });
-    if (error) toast(friendly(error)); else { setF({ name: '', price: '', cost: '', gst: f.gst }); load(); }
-  }
-  async function remove(p) {
-    const { error } = await supabase.from('products').update({ active: false }).eq('id', p.id);
-    if (error) toast(friendly(error)); else load();
-  }
-  return (
-    <section className="card">
-      <h3>Products and prices</h3>
-      <div className="list">
-        {list.map((p) => (
-          <div className="item" key={p.id} style={{ cursor: 'default' }}>
-            <div className="grow">{p.name}<div className="small mut">{p.cost != null ? 'Cost ' + inr(p.cost) + ' · ' : ''}GST {+p.gst_rate}%</div></div>
-            <b>{inr(p.price)}</b>
-            <button className="chip" onClick={() => remove(p)} aria-label={`Remove ${p.name}`}>Remove</button>
-          </div>
-        ))}
-        {!list.length && <p className="empty">No products yet.</p>}
-      </div>
-      <form className="row3" style={{ gridTemplateColumns: 'minmax(0,2fr) repeat(3,minmax(0,1fr)) auto' }} onSubmit={add}>
-        <input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Product" aria-label="Product name" required />
-        <input value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} type="number" step="0.01" min="0" placeholder="Price" aria-label="Price incl. GST" required />
-        <input value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} type="number" step="0.01" min="0" placeholder="Cost" aria-label="Cost price (optional)" />
-        <select value={f.gst} onChange={(e) => setF({ ...f, gst: e.target.value })} aria-label="GST rate">{GST_RATES.map((g) => <option key={g} value={g}>{g}%</option>)}</select>
-        <button className="btn ghost">Add</button>
-      </form>
-      <span className="small mut">Prices include GST. Since September 2025 the main GST rates are 0%, 5%, 18% and 40% (3% for gold). Check the right rate for each item with your accountant.</span>
-    </section>
-  );
-}

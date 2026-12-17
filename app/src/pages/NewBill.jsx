@@ -5,6 +5,7 @@ import { useSession, toast } from '../lib/session.jsx';
 import { inr, GST_RATES } from '../lib/format.js';
 import { Loading } from '../lib/ui.jsx';
 import { ORDER_GST } from './Orders.jsx';
+import Scanner from '../lib/Scanner.jsx';
 
 // Make a new bill, or edit one (/bill/:id/edit, owner/manager only).
 export default function NewBill() {
@@ -25,6 +26,8 @@ export default function NewBill() {
   const [custom, setCustom] = useState({ n: '', p: '', q: '1', g: '5' });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [find, setFind] = useState('');
+  const [scan, setScan] = useState(false);
 
   useEffect(() => {
     supabase.from('products').select('*').eq('store_id', store.id).eq('active', true).order('name').then(({ data }) => setProducts(data || []));
@@ -35,7 +38,7 @@ export default function NewBill() {
     if (!editId) return;
     supabase.from('bills').select('*, bill_items(*), customer:customers(name,phone)').eq('id', editId).single().then(({ data }) => {
       if (!data) return;
-      setCart(data.bill_items.map((i) => ({ name: i.name, price: +i.price, qty: +i.qty, gst_rate: +i.gst_rate, cost: i.cost })));
+      setCart(data.bill_items.map((i) => ({ pid: i.product_id || undefined, name: i.name, price: +i.price, qty: +i.qty, gst_rate: +i.gst_rate, cost: i.cost })));
       setDisc(+data.discount ? String(+data.discount) : '');
       setMode(data.payment_mode);
       if (data.customer) { setPhone(data.customer.phone); setName(data.customer.name); }
@@ -84,6 +87,21 @@ export default function NewBill() {
   });
   const bump = (k, by) => setCart((c) => c.map((i, j) => (j === k ? { ...i, qty: i.qty + by } : i)).filter((i) => i.qty > 0));
 
+  const byCode = (c) => products.find((p) => p.barcode && p.barcode.trim() === c.trim());
+  function onScan(c) {
+    const p = byCode(c);
+    if (p) { add(p); toast(`Added ${p.name}`); }
+    else toast(`No product has barcode ${c}. Add it in Settings → Products.`);
+  }
+  const fl = find.trim().toLowerCase();
+  const shown = !fl ? products : products.filter((p) => p.name.toLowerCase().includes(fl) || (p.barcode || '').includes(fl));
+  function findEnter(e) {
+    e.preventDefault();
+    if (!fl) return;
+    const p = byCode(find) || (shown.length === 1 ? shown[0] : null);
+    if (p) { add(p); setFind(''); } else toast(shown.length > 1 ? 'Several products match. Tap the one you want.' : /^\d{6,}$/.test(fl) ? `No product has barcode ${find.trim()}. Add it in Settings → Products.` : 'No product matches.');
+  }
+
   function addCustom(e) {
     e.preventDefault();
     const price = +custom.p;
@@ -98,7 +116,7 @@ export default function NewBill() {
     if (p && p.length !== 10) { setErr('Enter a 10-digit mobile number, or leave it empty for a walk-in.'); return; }
     if (mode === 'Credit' && !p) { setErr('Credit bills need the customer\'s mobile number.'); return; }
     setBusy(true);
-    const items = cart.map(({ name, price, qty, gst_rate, cost }) => ({ name, price, qty, gst_rate, cost: cost ?? '' }));
+    const items = cart.map(({ pid, name, price, qty, gst_rate, cost }) => ({ name, price, qty, gst_rate, cost: cost ?? '', product_id: pid || '' }));
     if (editId) {
       const { error } = await supabase.rpc('edit_bill', { p_bill: editId, p_items: items, p_discount: t.d, p_mode: mode, p_customer_phone: p || null, p_customer_name: name || null });
       setBusy(false);
@@ -121,6 +139,7 @@ export default function NewBill() {
   if (!products) return <Loading />;
   return (
     <>
+      {scan && <Scanner keepOpen title="Scan items" onCode={onScan} onClose={() => setScan(false)} />}
       <h2>{editId ? 'Edit bill' : job ? `Bill order #${job.job_no}` : 'New bill'}</h2>
       {job && +job.advance > 0 && <p className="note">Advance of {inr(job.advance)} already paid, so collect {inr(Math.max(0, t.total - job.advance))} now.</p>}
       <div className="grid2">
@@ -134,8 +153,17 @@ export default function NewBill() {
 
       <section style={{ display: 'grid', gap: 8 }}>
         <h3>Tap to add</h3>
+        {products.length > 0 && <form className="row" onSubmit={findEnter} style={{ gap: 8 }}>
+          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search, or use a barcode scanner" aria-label="Search products or type a barcode" autoComplete="off" style={{ flex: 1 }} />
+          <button type="button" className="btn ghost" onClick={() => setScan(true)}>Scan</button>
+        </form>}
         <div className="chips">
-          {products.map((p) => <button key={p.id} className="chip" onClick={() => add(p)}>{p.name}<b>{inr(p.price)}</b></button>)}
+          {shown.slice(0, 60).map((p) => {
+            const st = p.stock == null ? null : +p.stock;
+            const low = st != null && p.low_at != null && st <= +p.low_at;
+            return <button key={p.id} className={'chip' + (low ? ' low' : '') + (st != null && st <= 0 ? ' out' : '')} onClick={() => add(p)}>{p.name}<b>{inr(p.price)}</b>{st != null && <span className="st">{st <= 0 ? 'Out of stock' : `${st} left`}</span>}</button>;
+          })}
+          {products.length > 0 && !shown.length && <span className="small mut">No product matches “{find}”.</span>}
           {!products.length && <span className="small mut">Add your products in Settings.</span>}
         </div>
         <form className="row3" onSubmit={addCustom}>
@@ -149,7 +177,7 @@ export default function NewBill() {
       <div className="cart">
         {cart.map((i, k) => (
           <div className="line" key={k}>
-            <div><div>{i.name}</div><div className="small mut">{inr(i.price)} · GST {i.gst_rate}%</div></div>
+            <div><div>{i.name}</div><div className="small mut">{inr(i.price)} · GST {i.gst_rate}%{(() => { const p = i.pid && products.find((x) => x.id === i.pid); return p && p.stock != null && i.qty > +p.stock && !editId ? ` · only ${+p.stock} in stock` : ''; })()}</div></div>
             <div className="qty"><button onClick={() => bump(k, -1)} aria-label="One less">−</button><span>{i.qty}</span><button onClick={() => bump(k, 1)} aria-label="One more">+</button></div>
             <b>{inr(i.price * i.qty)}</b>
           </div>

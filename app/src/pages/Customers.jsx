@@ -6,7 +6,7 @@ import { inr, ago, MONTHS } from '../lib/format.js';
 import { Loading } from '../lib/ui.jsx';
 
 export default function Customers() {
-  const { store } = useSession();
+  const { store, can } = useSession();
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState('');
   const [f, setF] = useState({ name: '', phone: '', bm: '', bd: '' });
@@ -43,7 +43,10 @@ export default function Customers() {
   const shown = rows.filter((c) => !ql || c.name.toLowerCase().includes(ql) || c.phone.includes(ql));
   return (
     <>
-      <h2>Customers <span className="mut" style={{ fontWeight: 300, fontSize: 18 }}>{rows.length}</span></h2>
+      <div className="row" style={{ alignItems: 'center' }}>
+        <h2 style={{ flex: 1 }}>Customers <span className="mut" style={{ fontWeight: 300, fontSize: 18 }}>{rows.length}</span></h2>
+        {can('settings') && <Link className="btn ghost" to="/customers/import">Import</Link>}
+      </div>
       <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or number" aria-label="Search customers" />
       <div className="list">
         {shown.slice(0, 200).map((c) => (
@@ -56,7 +59,7 @@ export default function Customers() {
             <b>{inr(c.s.spent || 0)}</b>
           </Link>
         ))}
-        {!shown.length && <p className="empty">No customers found.</p>}
+        {!shown.length && <p className="empty">{rows.length ? 'No customers found.' : can('settings') ? <>No customers yet. Tap Import to bring in your old customers from Excel or your phone's contacts.</> : 'No customers yet.'}</p>}
       </div>
       <form className="card" onSubmit={add}>
         <h3>Add a customer</h3>
