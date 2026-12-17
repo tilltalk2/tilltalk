@@ -332,6 +332,18 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   const exp = +(await as('ravi', `select round(sum(total-gst_total)*0.02,2) s from bills where store_id=$1 and created_by=$2 and cancelled_at is null and public.store_date(store_id,created_at)=$3`, [A, U.suresh, tday2]))[0].s;
   ok(sr && sr.bills > 0 && +sr.commission === exp && sr.days === 1, `staff report: ${sr?.bills} bills, commission ₹${sr?.commission} (2% of sales before GST), 1 day present`);
   ok(rep.length >= 3, 'report lists every member');
+
+  console.log('\nBills made offline');
+  const ref = 'off-' + Date.now().toString(36) + 'abc';
+  const made = new Date(Date.now() - 26 * 3600e3).toISOString();
+  const o1 = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash',null,null,null,null,null,0,$3,$4)`, [A, JSON.stringify(L1), ref, made]))[0];
+  const o2 = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash',null,null,null,null,null,0,$3,$4)`, [A, JSON.stringify(L1), ref, made]))[0];
+  ok(o1.bill_id === o2.bill_id && o1.bill_no === o2.bill_no, 'sending the same offline bill twice makes one bill');
+  const ob = (await as('ravi', 'select created_at from bills where id=$1', [o1.bill_id]))[0];
+  ok(Math.abs(new Date(ob.created_at) - new Date(made)) < 1000, 'offline bill keeps the time it was made');
+  const old = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash',null,null,null,null,null,0,$3,$4)`, [A, JSON.stringify(L1), ref + 'x', new Date(Date.now() - 10 * 864e5).toISOString()]))[0];
+  ok(Date.now() - new Date((await as('ravi', 'select created_at from bills where id=$1', [old.bill_id]))[0].created_at) < 60000, 'a bill can\'t be back-dated more than 3 days');
+  ok(await fails('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash',null,null,null,null,null,0,'bad ref!')`, [A, JSON.stringify(L1)]), 'odd offline references are refused');
   await as(null, 'delete from stores where id=$1', [A]);
   ok((await as(null, 'select count(*)::int n from stock_moves')).length === 1, 'deleting a whole store still works');
 
