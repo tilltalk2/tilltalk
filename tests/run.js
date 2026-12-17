@@ -196,6 +196,82 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   ok((await as('anita', 'select * from customers')).length === 0, 'suspended store\'s owner is locked out');
   ok((await as('admin', 'select * from stores')).length === 2, 'admin still sees every store');
 
+  console.log('\nStock, purchases and GST');
+  await as('ravi', `update members set active=true where user_id=$1`, [U.suresh]);
+  const P = (await as('meena', `insert into products(store_id,name,price,gst_rate,hsn,barcode,stock,low_at) values ($1,'Tea 250g',120,5,'0902','8901234567890',10,3) returning id`, [A]))[0].id;
+  const P2 = (await as('meena', `insert into products(store_id,name,price,gst_rate,hsn) values ($1,'Shampoo',236,18,'3305') returning id`, [A]))[0].id;
+  ok((await as('ravi', `select qty,kind from stock_moves where product_id=$1`, [P]))[0]?.kind === 'count', 'opening stock is logged');
+  const stockOf = async (id) => +(await as('ravi', 'select stock from products where id=$1', [id]))[0].stock;
+  const sb = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash','9811111111','Kiran')`, [A, JSON.stringify([
+    { name: 'Tea 250g', price: 120, qty: 4, gst_rate: 5, product_id: P }, { name: 'Shampoo', price: 236, qty: 1, gst_rate: 18, product_id: P2 }])]))[0];
+  ok(await stockOf(P) === 6, 'a sale takes stock out (10 → 6)');
+  ok((await as('ravi', `select hsn from bill_items where bill_id=$1 and product_id=$2`, [sb.bill_id, P]))[0].hsn === '0902', 'bill line picks up the HSN code');
+  ok((await as('ravi', `select stock from products where id=$1`, [P2]))[0].stock === null, 'untracked products stay untracked');
+  await as('meena', `select public.edit_bill($1,$2::jsonb,0,'Cash')`, [sb.bill_id, JSON.stringify([{ name: 'Tea 250g', price: 120, qty: 8, gst_rate: 5, product_id: P }])]);
+  ok(await stockOf(P) === 2, 'editing a bill adjusts stock (6 → 2)');
+  ok((await as('ravi', `select count(*)::int n from alerts where store_id=$1 and text like 'Low stock: Tea%'`, [A]))[0].n === 1, 'owner is warned once when stock runs low');
+  await as('meena', `select public.cancel_bill($1)`, [sb.bill_id]);
+  ok(await stockOf(P) === 10, 'cancelling a bill puts the stock back');
+  // another store's product id is ignored
+  const PB = (await as(null, `insert into products(store_id,name,price,gst_rate,stock) values ($1,'B item',10,5,5) returning id`, [B]))[0].id;
+  await as('suresh', `select * from public.create_bill($1,$2::jsonb)`, [A, JSON.stringify([{ name: 'Sneaky', price: 10, qty: 2, gst_rate: 5, product_id: PB }])]);
+  ok(+(await as(null, 'select stock from products where id=$1', [PB]))[0].stock === 5, 'a bill can\'t touch another store\'s stock');
+  // purchases
+  ok(await fails('suresh', `select public.create_purchase($1,'[{"name":"Tea 250g","qty":5,"cost":80,"gst_rate":5}]'::jsonb)`, [A]), 'cashiers can\'t record purchases');
+  const pu = (await as('meena', `select public.create_purchase($1,$2::jsonb,null,'Krishna Traders','98200 11111','INV-77',null,false) id`, [A,
+    JSON.stringify([{ product_id: P, name: 'Tea 250g', qty: 24, cost: 84, gst_rate: 5 }])]))[0].id;
+  ok(await stockOf(P) === 34, 'a purchase adds stock (10 → 34)');
+  const pr = (await as('ravi', 'select * from purchases where id=$1', [pu]))[0];
+  ok(+pr.total === 2016 && +pr.gst_total === 96 && pr.paid_at === null, 'purchase totals and GST worked out (₹2,016, GST ₹96, unpaid)');
+  ok(+(await as('ravi', 'select cost from products where id=$1', [P]))[0].cost === 84, 'cost price updated from the purchase');
+  ok((await as('ravi', `select count(*)::int n from suppliers where store_id=$1 and name='Krishna Traders'`, [A]))[0].n === 1, 'new supplier saved');
+  await as('meena', `select public.create_purchase($1,'[{"name":"Misc","qty":1,"cost":10,"gst_rate":0}]'::jsonb,null,'krishna traders')`, [A]);
+  ok((await as('ravi', `select count(*)::int n from suppliers where store_id=$1`, [A]))[0].n === 1, 'same supplier reused (name in any case)');
+  ok((await as('suresh', 'select * from purchases')).length === 0, 'cashiers can\'t see purchase costs');
+  ok(await fails('suresh', `insert into stock_moves(store_id,product_id,qty,kind) values ($1,$2,100,'count')`, [A, P]), 'no one can write the stock ledger directly');
+  await as('meena', 'select public.delete_purchase($1)', [pu]);
+  ok(await stockOf(P) === 10, 'deleting a purchase takes its stock back out');
+  await as('meena', 'update products set stock=7 where id=$1', [P]);
+  ok((await as('ravi', `select qty from stock_moves where product_id=$1 order by id desc limit 1`, [P]))[0].qty == -3, 'a stock count is logged as the difference (-3)');
+  ok(await fails('suresh', 'update products set stock=100 where id=$1', [P]) || await stockOf(P) === 7, 'cashiers can\'t change stock counts');
+
+  // GST report
+  const gday = (await as('ravi', 'select public.store_today($1) d', [A]))[0].d;
+  await as('ravi', `update customers set gstin='27ABCDE1234F1Z5' where store_id=$1 and phone='9811111111'`, [A]);
+  await as('suresh', `select * from public.create_bill($1,$2::jsonb,30,'UPI','9811111111')`, [A, JSON.stringify([
+    { name: 'Tea 250g', price: 120, qty: 1, gst_rate: 5, product_id: P }, { name: 'Shampoo', price: 236, qty: 1, gst_rate: 18, product_id: P2 }])]);
+  ok(await fails('suresh', 'select public.gst_report($1,$2,$2)', [A, gday]), 'cashiers can\'t see GST reports');
+  const g = (await as('ravi', 'select public.gst_report($1,$2,$2) r', [A, gday]))[0].r;
+  const sumRates = g.rates.reduce((a, r) => a + +r.value, 0);
+  ok(Math.abs(sumRates - g.value) < 0.05, 'GST rate totals add up to the sales value');
+  const billGst = +(await as('ravi', `select coalesce(sum(gst_total),0) s from bills where store_id=$1 and cancelled_at is null and public.store_date(store_id,created_at)=$2`, [A, gday]))[0].s;
+  ok(Math.abs(g.tax - billGst) < 0.1, `report GST matches the bills (${g.tax} vs ${billGst})`);
+  ok(g.b2b.length === 2 && g.b2b[0].gstin === '27ABCDE1234F1Z5', 'bills to a business with a GSTIN are listed as B2B');
+  ok(g.hsn.some((h) => h.hsn === '0902'), 'HSN summary lists the tea');
+  ok(g.cancelled >= 1, 'cancelled bills are counted separately');
+  ok(g.purchases.count === 1, 'purchases in the period are summed for input tax');
+
+  console.log('\nImporting customers');
+  const before = (await as('ravi', 'select count(*)::int n from customers where store_id=$1', [A]))[0].n;
+  const imp = (await as('meena', 'select public.import_customers($1,$2::jsonb) r', [A, JSON.stringify([
+    { name: 'Imported One', phone: '+91 98222 33344', birth_month: 5, birth_day: 12, prev_spend: '4500', prev_visits: '6', prev_last_visit: '2026-10-01' },
+    { name: 'Landline', phone: '020 2612 3456' },
+    { name: 'Kiran Full', phone: '9811111111' },
+    { name: 'Zero lead', phone: '09822233355' },
+    { name: 'Bad', phone: '12345' }])]))[0].r;
+  ok(imp.added === 2 && imp.updated === 1 && imp.skipped === 2, `import adds new, updates existing, skips bad numbers (${JSON.stringify(imp)})`);
+  const io = (await as('ravi', `select * from customers where store_id=$1 and phone='9822233344'`, [A]))[0];
+  ok(io && io.birth_month === 5 && +io.prev_spend === 4500 && io.prev_visits === 6 && io.source === 'import', 'imported birthday and past spending kept');
+  ok((await as('ravi', `select name from customers where store_id=$1 and phone='9811111111'`, [A]))[0].name === 'Kiran', 'import doesn\'t overwrite a name the store already has');
+  ok(await fails('suresh', `select public.import_customers($1,'[]'::jsonb)`, [A]), 'cashiers can\'t import');
+  await as('admin', `update plans set max_customers = $1 where id='pro'`, [before + 3]);
+  const lim = (await as('ravi', 'select public.import_customers($1,$2::jsonb) r', [A, JSON.stringify([{ phone: '9700000001' }, { phone: '9700000002' }])]))[0].r;
+  ok(lim.added === 1 && lim.over_limit === 1, 'import stops at the plan\'s customer limit');
+  await as('admin', `update plans set max_customers = 0 where id='pro'`);
+  ok(await fails('anita', `select public.import_customers($1,$2::jsonb)`, [A, '[{"phone":"9700000009"}]']), 'another store can\'t import into this one');
+  await as(null, 'delete from stores where id=$1', [A]);
+  ok((await as(null, 'select count(*)::int n from stock_moves')).length === 1, 'deleting a whole store still works');
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error('ERROR:', e.message); process.exit(1); });
