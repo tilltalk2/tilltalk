@@ -93,7 +93,9 @@ try { lang = localStorage.getItem('tt_lang') || 'en'; } catch { /* default */ }
 const D = pick(KEYS, T, lang);
 
 export const getLang = () => lang;
-export const setLang = (l) => { try { localStorage.setItem('tt_lang', l); } catch { /* ignore */ } location.reload(); };
+// Has this phone picked a language yet? (asked once, after the first login)
+export const langChosen = () => { try { return !!localStorage.getItem('tt_lang'); } catch { return true; } };
+export const setLang = (l) => { const same = l === lang; try { localStorage.setItem('tt_lang', l); } catch { /* ignore */ } if (!same) location.reload(); };
 export const t = (s) => D[s] || s;
 // Bill words in the store's chosen language, for WhatsApp bills.
 export const billWords = (l) => { const d = pick(BKEYS, B, l); return (s) => d[s] || s; };

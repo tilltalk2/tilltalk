@@ -22,6 +22,25 @@ import Stock, { StockItem, NewPurchase, PurchaseView } from './pages/Stock.jsx';
 import GstReport from './pages/GstReport.jsx';
 import Branches from './pages/Branches.jsx';
 import OfflineBar from './lib/OfflineBar.jsx';
+import { LANGS, langChosen, setLang } from './lib/i18n.js';
+import { useState } from 'react';
+
+// First time on this phone after logging in: pick the app's language.
+function PickLanguage() {
+  const [open, setOpen] = useState(!langChosen());
+  if (!open) return null;
+  return (
+    <div className="modal" role="dialog" aria-modal="true" aria-label="Choose your language">
+      <div className="card">
+        <h3>Choose your language · भाषा चुनें</h3>
+        <div className="tools">
+          {LANGS.map(([k, l]) => <button key={k} className="btn ghost" onClick={() => { setLang(k); setOpen(false); }}>{l}</button>)}
+        </div>
+        <p className="small mut" style={{ margin: 0 }}>You can change it any time in Settings → Language.</p>
+      </div>
+    </div>
+  );
+}
 import Quotes, { QuoteView } from './pages/Quotes.jsx';
 import StaffReport from './pages/StaffReport.jsx';
 
@@ -85,6 +104,7 @@ export default function App() {
   return (
     <>
       <OfflineBar />
+      <PickLanguage />
       <header className="top">
         <div className="grow">
           <div className="small mut">{s.me?.name || 'You'} · {s.role === 'owner' ? 'Owner' : s.role === 'manager' ? 'Manager' : 'Cashier'}</div>
