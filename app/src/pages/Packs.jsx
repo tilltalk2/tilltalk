@@ -128,7 +128,7 @@ export function Measurements({ c, onSaved }) {
   };
   return (
     <div className="card">
-      <div className="row" style={{ alignItems: 'baseline' }}><h3 style={{ flex: 1 }}>Measurements</h3>{c.measured_at && <span className="small mut">{dstr(c.measured_at)}</span>}</div>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}><h3 style={{ margin: 0 }}>Measurements</h3>{c.measured_at && <span className="small mut">Taken {dstr(c.measured_at)}</span>}</div>
       <div className="chips">{Object.keys(GARMENTS).map((g) => <button key={g} type="button" className={'chip' + (open === g ? ' on' : '')} onClick={() => setOpen(g)}>{g}{m[g] && Object.keys(m[g]).length ? ' ✓' : ''}</button>)}</div>
       <div className="grid2" style={{ gridTemplateColumns: 'repeat(3,minmax(0,1fr))' }}>
         {GARMENTS[open].map((k) => <label key={k}>{k}<input value={m[open]?.[k] ?? ''} onChange={(e) => set(open, k, e.target.value)} inputMode="decimal" /></label>)}

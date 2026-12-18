@@ -287,7 +287,7 @@ export function NewPurchase() {
             {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             <option value="__new">Something else (not a product)</option>
           </select>
-          <button className="btn ghost" onClick={() => setScan(true)}>Scan</button>
+          <button className="btn ghost fixed" onClick={() => setScan(true)}>Scan</button>
         </div>
         <p className="small mut" style={{ margin: 0 }}>Enter the cost of one unit including GST, as on the supplier's bill.</p>
       </section>

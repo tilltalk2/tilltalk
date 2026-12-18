@@ -39,9 +39,12 @@ export default function GstReport() {
 
   useEffect(() => {
     setG(null); setErr('');
+    let live = true;
     supabase.rpc('gst_report', { p_store: store.id, p_from: range.from, p_to: range.to }).then(({ data, error }) => {
+      if (!live) return;   // an older request finishing late
       if (error) setErr(friendly(error)); else setG(data);
     });
+    return () => { live = false; };
   }, [range.from, range.to, store.id]);
 
   const sc = (store.gstin || '').slice(0, 2);

@@ -92,7 +92,7 @@ function ProductForm({ storeId, p, onDone, onRemove, onClose, all }) {
         <label>Barcode
           <div className="row" style={{ gap: 8 }}>
             <input value={f.barcode} onChange={set('barcode')} placeholder="Scan or type" style={{ flex: 1 }} autoComplete="off" />
-            <button type="button" className="btn ghost" onClick={() => setScan(true)}>Scan</button>
+            <button type="button" className="btn ghost fixed" onClick={() => setScan(true)}>Scan</button>
           </div>
         </label>
         <label className="sw">

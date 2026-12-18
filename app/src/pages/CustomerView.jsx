@@ -141,9 +141,9 @@ function Points({ c, onChange }) {
         {hist.map((h) => <div className="item" key={h.id} style={{ cursor: 'default' }}><div className="grow">{h.note || h.kind}<div className="small mut">{dstr(h.created_at)}{h.by_name ? ' · ' + h.by_name : ''}</div></div><b style={{ color: h.points < 0 ? 'var(--acc)' : 'var(--good)' }}>{h.points > 0 ? '+' : ''}{h.points}</b></div>)}
         {!hist.length && <p className="empty">No points yet.</p>}
       </div>}
-      {can('settings') && <form className="row" style={{ gap: 8 }} onSubmit={adjust}>
-        <input value={adj.n} onChange={(e) => setAdj({ ...adj, n: e.target.value })} type="number" step="1" inputMode="numeric" placeholder="+50 or −20" aria-label="Points to add or take away" style={{ width: 110 }} required />
-        <input value={adj.note} onChange={(e) => setAdj({ ...adj, note: e.target.value })} placeholder="Reason" aria-label="Reason" style={{ flex: 1 }} maxLength={120} />
+      {can('settings') && <form style={{ display: 'grid', gridTemplateColumns: '96px minmax(0,1fr) auto', gap: 8 }} onSubmit={adjust}>
+        <input value={adj.n} onChange={(e) => setAdj({ ...adj, n: e.target.value })} type="number" step="1" inputMode="numeric" placeholder="+50" aria-label="Points to add or take away" required />
+        <input value={adj.note} onChange={(e) => setAdj({ ...adj, note: e.target.value })} placeholder="Reason" aria-label="Reason" maxLength={120} />
         <button className="btn ghost fixed">Change</button>
       </form>}
     </div>

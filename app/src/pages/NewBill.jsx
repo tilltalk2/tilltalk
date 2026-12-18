@@ -216,7 +216,7 @@ export default function NewBill() {
         <h3>{tr('Tap to add')}</h3>
         {products.length > 0 && <form className="row" onSubmit={findEnter} style={{ gap: 8 }}>
           <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder={tr('Search, or use a barcode scanner')} aria-label="Search products or type a barcode" autoComplete="off" style={{ flex: 1 }} />
-          <button type="button" className="btn ghost" onClick={() => setScan(true)}>{tr('Scan')}</button>
+          <button type="button" className="btn ghost fixed" onClick={() => setScan(true)}>{tr('Scan')}</button>
         </form>}
         <div className="chips">
           {shown.slice(0, 60).map((p) => {

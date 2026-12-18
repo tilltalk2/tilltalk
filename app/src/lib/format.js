@@ -3,7 +3,9 @@ export const MONTHS = MON;
 
 export const inr = (n) => {
   const v = Number(n || 0);
-  return (v < -0.004 ? '−' : '') + '₹' + (Math.round(Math.abs(v) * 100) / 100).toLocaleString('en-IN');
+  const a = Math.round(Math.abs(v) * 100) / 100;
+  // whole rupees as ₹1,250; otherwise always two decimals (₹75,860.10, not ₹75,860.1)
+  return (v < -0.004 ? '−' : '') + '₹' + a.toLocaleString('en-IN', a % 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {});
 };
 export const dstr = (t) => { const d = new Date(t); return `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`; };
 export const tstr = (t) => { const d = new Date(t); const h = d.getHours(); return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
