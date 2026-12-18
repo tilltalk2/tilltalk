@@ -357,6 +357,33 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   await as('meena', `select public.edit_bill($1,$2::jsonb,0,'Cash')`, [ub.bill_id, JSON.stringify(L1)]);
   await as('meena', `select public.edit_bill($1,$2::jsonb,0,'UPI')`, [ub.bill_id, JSON.stringify(L1)]);
   ok((await as('ravi', 'select upi_confirmed_at from bills where id=$1', [ub.bill_id]))[0].upi_confirmed_at === null, 'changing a bill to UPI needs confirming again');
+
+  console.log('\nSecurity fixes');
+  await as('ravi', `update members set role='manager' where store_id=$1 and user_id=$2`, [A, U.meena]).catch(() => {});
+  ok(await fails('meena', `update stores set upi_id='meena@upi' where id=$1`, [A]), 'a manager can\'t change the UPI ID');
+  ok(await fails('meena', `update stores set settings = settings || '{"loyalty":{"on":true,"point_value":1000}}'::jsonb where id=$1`, [A]), 'a manager can\'t change loyalty values');
+  ok(await fails('meena', `update stores set settings = settings || '{"alert_discount_pct":100}'::jsonb where id=$1`, [A]), 'a manager can\'t switch off discount alerts');
+  await as('meena', `update stores set settings = settings || '{"review_url":"https://g.page/r/x"}'::jsonb where id=$1`, [A]);
+  ok((await as('ravi', 'select settings->>\'review_url\' u from stores where id=$1', [A]))[0].u === 'https://g.page/r/x', 'a manager can still change everyday settings');
+  await as('ravi', `update stores set upi_id='ravi.new@okicici' where id=$1`, [A]);
+  ok((await as('ravi', `select count(*)::int n from alerts where store_id=$1 and text like 'The UPI ID for payments was changed%'`, [A]))[0].n === 1, 'owner is alerted when the UPI ID changes');
+  const prod = (await as('meena', `insert into products(store_id,name,price,gst_rate) values ($1,'Watch',2000,18) returning id`, [A]))[0].id;
+  const lb2 = (await as('suresh', `select * from public.create_bill($1,$2::jsonb)`, [A, JSON.stringify([{ name: 'Watch', price: 100, qty: 1, gst_rate: 18, product_id: prod }])]))[0];
+  ok((await as('ravi', `select count(*)::int n from alerts where bill_id=$1 and text like '%below list prices%'`, [lb2.bill_id]))[0].n === 1, 'selling far below the list price alerts the owner');
+  const nb2 = (await as('suresh', `select * from public.create_bill($1,$2::jsonb)`, [A, JSON.stringify([{ name: 'Saree', price: 1000, qty: 1, gst_rate: 5 }, { name: 'Adjust', price: -900, qty: 1, gst_rate: 0 }])]))[0];
+  ok((await as('ravi', `select count(*)::int n from alerts where bill_id=$1 and text like '%below list prices%'`, [nb2.bill_id]))[0].n === 1, 'a minus line alerts the owner');
+  const okb = (await as('suresh', `select * from public.create_bill($1,$2::jsonb)`, [A, JSON.stringify([{ name: 'Watch', price: 2000, qty: 1, gst_rate: 18, product_id: prod }])]))[0];
+  ok((await as('ravi', `select count(*)::int n from alerts where bill_id=$1`, [okb.bill_id]))[0].n === 0, 'a normal bill raises no alert');
+  const cust9 = (await as('suresh', `select id from customers where store_id=$1 limit 1`, [A]))[0].id;
+  const job9 = (await as('suresh', `insert into jobs(store_id,customer_id,title,total,advance,advance_via,due_on,created_by) values ($1,$2,'Suit',900,300,'Cash',current_date+3,$3) returning id`, [A, cust9, U.suresh]))[0].id;
+  ok(await fails('suresh', `update jobs set advance=800 where id=$1`, [job9]), 'a cashier can\'t change an order\'s advance afterwards');
+  await as('suresh', `update jobs set status='Ready' where id=$1`, [job9]);
+  ok((await as('ravi', 'select status from jobs where id=$1', [job9]))[0].status === 'Ready', 'a cashier can still move an order along');
+  const cb2 = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Credit','9811111111')`, [A, JSON.stringify([{ name: 'X', price: 500, qty: 1, gst_rate: 5 }])]))[0];
+  const tok = (await as('ravi', 'select pay_token from bills where id=$1', [cb2.bill_id]))[0].pay_token;
+  const pi = (await as(null, 'select public.pay_info($1,$2) r', [cb2.bill_id, tok]))[0].r;
+  ok(pi && +pi.amount === 500 && pi.state === 'due' && pi.upi === 'ravi.new@okicici', 'pay page gets the shop, UPI ID and amount with the bill\'s secret');
+  ok((await as(null, 'select public.pay_info($1,$2) r', [cb2.bill_id, 'f'.repeat(32)]))[0].r === null, 'a wrong secret shows nothing');
   await as(null, 'delete from stores where id=$1', [A]);
   ok((await as(null, 'select count(*)::int n from stock_moves')).length === 1, 'deleting a whole store still works');
 

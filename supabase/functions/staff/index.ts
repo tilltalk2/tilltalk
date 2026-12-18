@@ -47,7 +47,8 @@ async function getAdmin() {
     keyReport.push({ source: key.startsWith('sb_secret_') ? `secret key #${i + 1}` : 'legacy service_role key', ok: !error, error: error?.message });
     if (!error) { adminClient = c; return c; }
   }
-  throw new Error('No working server key: ' + JSON.stringify(keyReport) + ` (found ${keys.length} keys)`);
+  console.error('No working server key', JSON.stringify(keyReport), keys.length);   // details stay in the function's logs
+  throw new Error('Server setup problem. Please contact TillTalk support.');
 }
 
 // 8-character temporary password without look-alike characters.
@@ -98,11 +99,14 @@ Deno.serve(async (req) => {
       const name = String(body.name || '').trim().slice(0, 60);
       const role = body.role === 'manager' ? 'manager' : 'cashier';
       const password = String(body.password || '');
-      const email = String(body.email || '');
+      // Build the staff login address from the owner's own login (local+phone@domain),
+      // never from what the browser sends.
+      const m = /^([^@+]+)\+\d{10}@([^@]+)$/.exec(user.email || '');
+      if (!m) return json({ error: 'Your login address isn\'t a TillTalk mobile login.' }, 400);
+      const email = `${m[1]}+${phone}@${m[2]}`;
       if (phone.length !== 10) return json({ error: 'Enter a 10-digit mobile number.' }, 400);
       if (!name) return json({ error: 'Enter the staff member\'s name.' }, 400);
       if (password.length < 6) return json({ error: 'Use a password of at least 6 characters.' }, 400);
-      if (!new RegExp(`^[^@+]+\\+${phone}@[^@]+\\.[^@]+$`).test(email)) return json({ error: 'Login address doesn\'t match the mobile number.' }, 400);
 
       const max = (store.plan as { max_staff?: number } | null)?.max_staff ?? 0;
       const { count } = await admin.from('members').select('*', { count: 'exact', head: true }).eq('store_id', storeId).neq('role', 'owner');
@@ -142,6 +146,7 @@ Deno.serve(async (req) => {
   } catch (e) {
     console.error(e);
     const detail = (e && typeof e === 'object' && 'message' in e) ? String((e as { message: unknown }).message) : String(e);
-    return json({ error: 'Something went wrong. Please try again.', detail }, 500);
+    void detail;   // kept in the function's logs only
+    return json({ error: 'Something went wrong. Please try again.' }, 500);
   }
 });
