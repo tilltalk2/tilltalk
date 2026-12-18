@@ -22,6 +22,7 @@ export default function NewBill() {
   const [days, setDays] = useState('15');
   const [codeInfo, setCodeInfo] = useState(null);
   const [usePts, setUsePts] = useState(false);
+  const [agree, setAgree] = useState(false);
   const loy = store.settings?.loyalty?.on ? { per: +store.settings.loyalty.earn_per || 100, val: +store.settings.loyalty.point_value || 1, min: +store.settings.loyalty.min_redeem || 0 } : null;
   const [job, setJob] = useState(null);
   const nav = useNavigate();
@@ -99,7 +100,7 @@ export default function NewBill() {
     const p = tenDigits(phone);
     if (p.length !== 10) { setFound(null); return; }
     let live = true;
-    supabase.from('customers').select('id,name,points').eq('store_id', store.id).eq('phone', p).maybeSingle().then(async ({ data }) => {
+    supabase.from('customers').select('id,name,points,consent_at,opted_out').eq('store_id', store.id).eq('phone', p).maybeSingle().then(async ({ data }) => {
       if (!live) return;
       if (!data) { setFound({ isNew: true }); return; }
       const { data: st } = await supabase.from('customer_stats').select('*').eq('customer_id', data.id).maybeSingle();
@@ -191,6 +192,7 @@ export default function NewBill() {
       return;
     }
     if (error) { setErr(friendly(error)); return; }
+    if (agree && p) await supabase.from('customers').update({ consent_at: new Date().toISOString(), consent_via: 'counter' }).eq('store_id', store.id).eq('phone', p).is('consent_at', null);
     toast(`Bill #${data[0].bill_no} saved`);
     nav(`/bill/${data[0].bill_id}${mode === 'UPI' && store.upi_id ? '?qr=1' : ''}`, { replace: true });
   }
@@ -255,6 +257,9 @@ export default function NewBill() {
           </span>}
         </label>}
         {quoteMode && <label>Quote valid for (days)<input value={days} onChange={(e) => setDays(e.target.value)} type="number" min="1" max="90" inputMode="numeric" /></label>}
+        {!editId && found && (found.isNew || (!found.consent_at && !found.opted_out)) && (
+          <label className="sw"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /> Agrees to get offers on WhatsApp</label>
+        )}
         {loy && !editId && !quoteMode && found?.points >= Math.max(loy.min, 1) && (
           <label className="sw"><input type="checkbox" checked={usePts} onChange={(e) => setUsePts(e.target.checked)} /> Use {found.points} points ({inr(found.points * loy.val)} off)</label>
         )}

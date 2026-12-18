@@ -21,7 +21,7 @@ const PRESETS = {
 };
 
 function inAudience(k, c, s) {
-  if (c.opted_out || !c.phone) return false;
+  if (c.opted_out || !c.phone || !c.consent_at) return false;   // offers only to customers who agreed
   const last = s?.last_visit ? new Date(s.last_visit).getTime() : 0;
   if (k === 'inactive') return !!last && Date.now() - last > 30 * DAY;
   if (k === 'regular') return (s?.visits || 0) >= 3;
@@ -42,7 +42,7 @@ export default function Offers() {
     supabase.from('campaigns').select('*, campaign_recipients(sent_at)').eq('store_id', store.id).order('created_at', { ascending: false })
       .then(({ data }) => setCamps(data || []));
     if (can('offers')) Promise.all([
-      fetchAll(() => supabase.from('customers').select('id,phone,opted_out,birth_month').eq('store_id', store.id).order('id')),
+      fetchAll(() => supabase.from('customers').select('id,phone,opted_out,birth_month,consent_at').eq('store_id', store.id).order('id')),
       fetchAll(() => supabase.from('customer_stats').select('customer_id,visits,spent,last_visit').eq('store_id', store.id).order('customer_id')),
     ]).then(([cs, st]) => { const m = Object.fromEntries(st.map((s) => [s.customer_id, s])); setPeople(cs.map((c) => ({ c, s: m[c.id] }))); });
   }, [store.id]);
@@ -86,6 +86,7 @@ export default function Offers() {
               {Object.entries(AUD).map(([k, l]) => <option key={k} value={k}>{l}{counts ? ` (${counts[k]})` : ''}</option>)}
             </select>
           </label>
+          {people && (() => { const n = people.filter((p) => !p.c.opted_out && !p.c.consent_at).length; return n > 0 && <p className="small mut" style={{ margin: 0 }}>Offers go only to customers who agreed to get them. {n} customer{n === 1 ? ' hasn\'t' : 's haven\'t'} agreed yet: tick “Agrees to offers on WhatsApp” on their next bill.</p>; })()}
           <div className="chips">{Object.keys(PRESETS).map((p) => <button type="button" key={p} className="chip" onClick={() => setF({ ...f, msg: PRESETS[p], name: f.name || p })}>{p}</button>)}</div>
           <label>Message<textarea value={f.msg} onChange={(e) => setF({ ...f, msg: e.target.value })} required maxLength={900} /></label>
           <span className="small mut">{'{name}'} and {'{store}'} fill in for each customer. Each offer gets its own code, such as DIWALI42, so you can see the sales it brings in. Customers who opted out are skipped.</span>

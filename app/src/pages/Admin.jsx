@@ -1,3 +1,4 @@
+import { logOut } from '../lib/session.jsx';
 import { useEffect, useState } from 'react';
 import { supabase, friendly, staffFn } from '../lib/supabase.js';
 import { useSession, toast } from '../lib/session.jsx';
@@ -56,7 +57,7 @@ export default function Admin() {
   return wrap(s, <>
     <div className="row" style={{ alignItems: 'center' }}>
       <h2 style={{ flex: '1 1 auto' }}>TillTalk admin</h2>
-      {!s.store && <button className="btn ghost fixed" onClick={() => supabase.auth.signOut()}>Log out</button>}
+      {!s.store && <button className="btn ghost fixed" onClick={logOut}>Log out</button>}
     </div>
 
     <div className="kpis">

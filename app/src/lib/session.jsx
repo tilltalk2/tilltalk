@@ -71,3 +71,12 @@ export function ToastHost() {
   }, []);
   return <div className={'toast' + (msg ? ' on' : '')} role="status">{msg}</div>;
 }
+
+// Log out and forget what this phone kept for offline use (shop details,
+// products). Bills still waiting to be sent are kept, or they'd be lost.
+export async function logOut() {
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith('tt_sess_') || k.startsWith('tt_products_') || k === 'tt_store') localStorage.removeItem(k);
+  } catch { /* ignore */ }
+  await supabase.auth.signOut();
+}

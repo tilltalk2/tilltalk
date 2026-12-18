@@ -1,3 +1,4 @@
+import { logOut } from './lib/session.jsx';
 import { t as tr } from './lib/i18n.js';
 import { Routes, Route, NavLink, Navigate, Link, useNavigate } from 'react-router-dom';
 import { useSession } from './lib/session.jsx';
@@ -76,7 +77,7 @@ export default function App() {
             <p className="small mut" style={{ margin: 0 }}>Store owners: please contact TillTalk support. Staff: please ask your store owner.</p>
           </>}
           <button className="btn" onClick={() => s.refresh()}>Check again</button>
-          <button className="btn ghost" onClick={() => supabase.auth.signOut()}>{tr('Log out')}</button>
+          <button className="btn ghost" onClick={logOut}>{tr('Log out')}</button>
         </div>
       </div>
     );
@@ -90,7 +91,7 @@ export default function App() {
           <p className="mut" style={{ margin: 0 }}>You're logged in as {s.user.email}, but this login isn't a TillTalk admin, and it isn't linked to a store.</p>
           <p className="small mut" style={{ margin: 0 }}>Add it to the platform_admins table in Supabase (see SETUP.md, step 4), then tap Check again.</p>
           <button className="btn" onClick={() => s.refresh()}>Check again</button>
-          <button className="btn ghost" onClick={() => supabase.auth.signOut()}>{tr('Log out')}</button>
+          <button className="btn ghost" onClick={logOut}>{tr('Log out')}</button>
         </div>
       </div>
     );

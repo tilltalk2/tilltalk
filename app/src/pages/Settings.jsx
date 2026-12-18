@@ -1,3 +1,4 @@
+import { logOut } from '../lib/session.jsx';
 import Products from './Products.jsx';
 import { PackSettings } from './Packs.jsx';
 import { LANGS, getLang, setLang } from '../lib/i18n.js';
@@ -17,11 +18,11 @@ export default function Settings() {
       <Language store={store} canStore={s.can('settings')} onSaved={s.refresh} />
       {s.can('plan') && <Plan />}
       {s.can('staff') && <Staff />}
-      {s.can('settings') && <Profile store={store} onSaved={s.refresh} />}
+      {s.can('settings') && <Profile store={store} owner={s.role === 'owner'} onSaved={s.refresh} />}
       {s.can('settings') && <PackSettings store={store} onSaved={s.refresh} />}
-      {s.can('settings') && <Loyalty store={store} onSaved={s.refresh} />}
+      {s.role === 'owner' && <Loyalty store={store} onSaved={s.refresh} />}
       {s.can('settings') && <Products storeId={store.id} />}
-      <button className="btn ghost" onClick={() => supabase.auth.signOut()}>Log out</button>
+      <button className="btn ghost" onClick={logOut}>Log out</button>
     </>
   );
 }
@@ -96,26 +97,30 @@ function Plan() {
   );
 }
 
-function Profile({ store, onSaved }) {
+function Profile({ store, owner, onSaved }) {
   const [f, setF] = useState({ name: store.name, owner_name: store.owner_name, type: store.type, city: store.city, whatsapp: store.whatsapp, gstin: store.gstin, upi_id: store.upi_id });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   async function save(e) {
     e.preventDefault();
-    const { error } = await supabase.from('stores').update({ ...f, gstin: f.gstin.trim().toUpperCase(), upi_id: f.upi_id.trim(), whatsapp: f.whatsapp.replace(/\D/g, '') }).eq('id', store.id);
+    const row = { ...f, gstin: f.gstin.trim().toUpperCase(), upi_id: f.upi_id.trim(), whatsapp: f.whatsapp.replace(/\D/g, '') };
+    if (!owner) { delete row.name; delete row.gstin; delete row.upi_id; }   // owner-only
+    if (owner && row.upi_id !== (store.upi_id || '') && row.upi_id && !/^[A-Za-z0-9._-]{2,}@[A-Za-z0-9.-]{2,}$/.test(row.upi_id)) { toast('That doesn\'t look like a UPI ID (name@bank).'); return; }
+    const { error } = await supabase.from('stores').update(row).eq('id', store.id);
     if (error) toast(friendly(error)); else { toast('Store profile saved'); onSaved(); }
   }
   return (
     <form className="card" onSubmit={save}>
       <h3>Store profile</h3>
       <div className="grid2">
-        <label>Store name<input value={f.name} onChange={set('name')} required maxLength={80} /></label>
+        <label>Store name<input value={f.name} onChange={set('name')} required maxLength={80} disabled={!owner} /></label>
         <label>Owner<input value={f.owner_name} onChange={set('owner_name')} /></label>
         <label>Type<select value={f.type} onChange={set('type')}>{STORE_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>
         <label>City<input value={f.city} onChange={set('city')} /></label>
         <label>WhatsApp number<input value={f.whatsapp} onChange={set('whatsapp')} inputMode="tel" /></label>
-        <label>GSTIN<input value={f.gstin} onChange={set('gstin')} maxLength={15} /></label>
-        <label>UPI ID for payments<input value={f.upi_id} onChange={set('upi_id')} placeholder="yourshop@okaxis" /></label>
+        <label>GSTIN<input value={f.gstin} onChange={set('gstin')} maxLength={15} disabled={!owner} /></label>
+        <label>UPI ID for payments<input value={f.upi_id} onChange={set('upi_id')} placeholder="yourshop@okaxis" disabled={!owner} /></label>
       </div>
+      {!owner && <span className="small mut">Only the owner can change the shop name, GSTIN and UPI ID.</span>}
       <span className="small mut">Owner login: {store.phone}</span>
       <button className="btn ghost">Save profile</button>
     </form>

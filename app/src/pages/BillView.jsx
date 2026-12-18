@@ -16,7 +16,7 @@ export function billText(b, store) {
   if (b.payment_mode === 'UPI' && b.upi_confirmed_at) t += `Paid by UPI ✓\n`;
   if (b.payment_mode === 'Credit' && b.paid_at) t += `Paid on ${dstr(b.paid_at)}${b.paid_via ? ' by ' + b.paid_via : ''} ✓\n`;
   if (+b.advance) t += `Advance paid earlier: ${inr(b.advance)} · Paid now: ${inr(b.total - b.advance)}\n`;
-  if (b.payment_mode === 'Credit' && !b.paid_at && store.upi_id) t += `\nPay ${inr(b.total - b.advance)} by UPI: ${payLink(store, b.total - b.advance, `Bill ${b.bill_no}`)}\n`;
+  if (b.payment_mode === 'Credit' && !b.paid_at && store.upi_id) t += `\nPay ${inr(b.total - b.advance)} by UPI: ${payLink(store, b)}\n`;
   if (b.points_used) t += `Points used: ${b.points_used}\n`;
   if (b.customer && store.settings?.loyalty?.on && !b.cancelled_at) t += `${b.points_earned ? `${W('Points earned')}: ${b.points_earned} · ` : ''}${W('Your points')}: ${b.customer.points ?? 0}\n`;
   if (b.customer?.ref_code && store.settings?.referral?.on && !b.cancelled_at) t += `\nRefer a friend: share your code *${b.customer.ref_code}*. They get ${inr(store.settings.referral.new_discount || 0)} off their first bill${store.settings.referral.referrer_points ? ` and you get ${store.settings.referral.referrer_points} points` : ''}.\n`;
@@ -27,7 +27,9 @@ export const upiUri = (store, amt, note) =>
   `upi://pay?pa=${encodeURIComponent(store.upi_id)}&pn=${encodeURIComponent(store.name)}&am=${(+amt).toFixed(2)}&cu=INR&tn=${encodeURIComponent(note)}`;
 
 // A link anyone can open to pay the shop by UPI (no login needed).
-export const payLink = (store, amt, note) => store.upi_id ? `${location.origin}/pay?pa=${encodeURIComponent(store.upi_id)}&pn=${encodeURIComponent(store.name)}&am=${(+amt).toFixed(2)}&tn=${encodeURIComponent(note)}` : '';
+// A link anyone can open to pay this bill by UPI (no login). It carries the bill's
+// own secret, so the page can't be made to pay anyone but this shop.
+export const payLink = (store, b) => (store.upi_id && b?.pay_token ? `${location.origin}/pay?b=${b.id}&k=${b.pay_token}` : '');
 
 export function UpiQr({ store, amount, note, onClose, onPaid }) {
   const [src, setSrc] = useState('');

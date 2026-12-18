@@ -68,7 +68,13 @@ export default function CustomerView() {
       {(+c.prev_visits > 0 || +c.prev_spend > 0) && <p className="small mut" style={{ margin: 0 }}>Includes history from before TillTalk: {inr(c.prev_spend)}{+c.prev_visits > 0 ? ` over ${c.prev_visits} visits` : ''}.</p>}
 
       <form className="card" onSubmit={save}>
-        <p className="small mut" style={{ margin: 0 }}>{c.consent_at ? `Agreed to WhatsApp messages on ${dstr(c.consent_at)} (${c.consent_via}).` : 'Consent to messages not recorded yet.'}</p>
+        <div className="row" style={{ alignItems: 'center' }}>
+          <p className="small mut" style={{ margin: 0, flex: 1 }}>{c.consent_at ? `Agreed to offers on WhatsApp on ${dstr(c.consent_at)}${c.consent_via ? ` (${c.consent_via})` : ''}.` : 'Hasn’t agreed to get offers yet. Bills and reminders about their own purchases still go.'}</p>
+          <button type="button" className="chip fixed" onClick={async () => {
+            const { error } = await supabase.from('customers').update(c.consent_at ? { consent_at: null, consent_via: null } : { consent_at: new Date().toISOString(), consent_via: 'counter' }).eq('id', c.id);
+            if (error) toast(friendly(error)); else load();
+          }}>{c.consent_at ? 'Stop offers' : 'Agrees to offers'}</button>
+        </div>
         <div className="grid2">
           <label>Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></label>
           <label>Mobile<input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} inputMode="tel" required /></label>

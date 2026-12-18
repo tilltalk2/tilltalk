@@ -1,3 +1,4 @@
+import { logOut } from '../lib/session.jsx';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase, loginEmail, tenDigits, friendly, mobileFromEmail } from '../lib/supabase.js';
@@ -73,7 +74,7 @@ export default function Register({ finishing }) {
         {err && <p className="err">{err}</p>}
         <button className="btn" disabled={busy}>{busy ? 'Creating…' : 'Create store'}</button>
         {finishing
-          ? <button type="button" className="btn ghost" onClick={() => supabase.auth.signOut()}>Log out</button>
+          ? <button type="button" className="btn ghost" onClick={logOut}>Log out</button>
           : <Link className="btn ghost" to="/">I already have a login</Link>}
         <p className="small mut" style={{ margin: 0 }}>TillTalk approves each new store, usually within one working day. You start on a free trial, and we'll check the plan with you before any charge.</p>
       </form>
