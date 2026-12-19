@@ -32,7 +32,10 @@ import Tables from './pages/Tables.jsx';
 import Appointments from './pages/Appointments.jsx';
 import Expiring from './pages/Expiring.jsx';
 import School from './pages/School.jsx';
-import { Shop, Book, Feedback, MyAccount } from './pages/Public.jsx';
+import { Shop, Book, Feedback, MyAccount, Join } from './pages/Public.jsx';
+import Pnl from './pages/Pnl.jsx';
+import Transfers from './pages/Transfers.jsx';
+import UpiMatch from './pages/UpiMatch.jsx';
 import Labels from './pages/Labels.jsx';
 import Reorder from './pages/Reorder.jsx';
 import ProductImport from './pages/ProductImport.jsx';
@@ -68,6 +71,7 @@ export default function App() {
   if (location.pathname === '/pay') return <Pay />;
   if (location.pathname === '/fb') return <Feedback />;
   if (location.pathname === '/me') return <MyAccount />;
+  if (location.pathname.startsWith('/join/')) return <Join />;
   if (location.pathname.startsWith('/shop/')) return <Shop />;
   if (location.pathname.startsWith('/book/')) return <Book />;
   if (s.loading) return <div className="center"><p className="mut">Loading TillTalk…</p></div>;
@@ -190,6 +194,9 @@ export default function App() {
           <Route path="/deliveries" element={<Deliveries />} />
           <Route path="/salary" element={s.role === 'owner' ? <Salary /> : <Navigate to="/" />} />
           <Route path="/warranty" element={<Warranty />} />
+          <Route path="/pnl" element={s.can('settings') ? <Pnl /> : <Navigate to="/" />} />
+          <Route path="/transfers" element={s.can('settings') ? <Transfers /> : <Navigate to="/" />} />
+          <Route path="/upi-match" element={s.can('settings') ? <UpiMatch /> : <Navigate to="/" />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </main>

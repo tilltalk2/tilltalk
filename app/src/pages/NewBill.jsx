@@ -29,6 +29,8 @@ export default function NewBill() {
   const addons = useAddons();
   const [ws, setWs] = useState(false);          // wholesale prices on this bill
   const [serialFor, setSerialFor] = useState(null);   // product waiting for its serial number
+  const [checkins, setCheckins] = useState([]);       // customers who scanned the counter QR
+  const [checkinId, setCheckinId] = useState(null);
   const [quote, setQuote] = useState(null);
   const [days, setDays] = useState('15');
   const [codeInfo, setCodeInfo] = useState(null);
@@ -70,6 +72,12 @@ export default function NewBill() {
       supabase.from('packages').select('*').eq('store_id', store.id).eq('active', true).order('name').then(({ data }) => setPkgs(data || []));
       loadHeld();
     }
+  }, [store.id]);
+  useEffect(() => {
+    if (editId) return;
+    const look = () => supabase.from('checkins').select('id,name,phone,created_at').eq('store_id', store.id).is('used_at', null)
+      .gte('created_at', new Date(Date.now() - 20 * 60000).toISOString()).order('created_at').then(({ data }) => setCheckins(data || []));
+    look(); const tm = setInterval(look, 6000); return () => clearInterval(tm);
   }, [store.id]);
   const loadHeld = () => supabase.from('tabs').select('*').eq('store_id', store.id).eq('kind', 'hold').order('updated_at', { ascending: false }).then(({ data }) => setHeld(data || []));
 
@@ -353,6 +361,8 @@ export default function NewBill() {
     }
     if (tabId) await supabase.from('tabs').delete().eq('id', tabId);
     if (deliveryId) await supabase.from('deliveries').update({ bill_id: bid }).eq('id', deliveryId);
+    const ck = checkinId || checkins.find((x) => x.phone === p)?.id;
+    if (ck) await supabase.from('checkins').update({ used_at: new Date().toISOString() }).eq('id', ck);
     toast(`Bill #${data[0].bill_no} saved`);
     const qr = store.upi_id && ((mode === 'UPI' && t.due > 0) || (mode === 'Split' && sp.UPI > 0));
     nav(`/bill/${bid}${qr ? '?qr=1' : ''}`, { replace: true });
@@ -382,6 +392,12 @@ export default function NewBill() {
           {held.filter((h) => h.id !== tabId).map((h) => (
             <button key={h.id} className="chip" onClick={() => resume(h)}>{h.label}<b>{inr((h.items || []).reduce((a, i) => a + i.price * i.qty, 0))}</b></button>
           ))}
+        </div>
+      )}
+      {!editId && !quoteMode && checkins.length > 0 && !tenDigits(phone) && (
+        <div className="chips" aria-label="Customers who scanned the counter QR">
+          <span className="small mut" style={{ alignSelf: 'center' }}>Scanned at counter:</span>
+          {checkins.map((c) => <button key={c.id} className="chip" onClick={() => { setPhone(c.phone); setName(/^Customer \d/.test(c.name) ? '' : c.name); setCheckinId(c.id); }}>{/^Customer \d/.test(c.name) ? 'Customer' : c.name}<b>…{c.phone.slice(-4)}</b></button>)}
         </div>
       )}
       {quoteMode && <p className="note">A quote doesn't count as a sale. Send it to the customer, and turn it into a bill when they buy.</p>}

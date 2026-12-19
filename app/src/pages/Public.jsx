@@ -205,3 +205,57 @@ export function MyAccount() {
     </Page>
   );
 }
+
+// /join/:slug — "scan for your bill": the customer gives their number at the counter,
+// then sees their bill here as soon as the cashier saves it.
+export function Join() {
+  const [s, setS] = useState(undefined);
+  const [f, setF] = useState({ name: '', phone: '', offers: true });
+  const [me, setMe] = useState(null);
+  const [bill, setBill] = useState(null);
+  const [err, setErr] = useState('');
+  useEffect(() => { supabase.rpc('counter_info', { p_slug: slugOf() }).then(({ data }) => setS(data || null)); }, []);
+  useEffect(() => {
+    if (!me) return;
+    const since = Date.now() - 60000;
+    const look = () => supabase.rpc('my_account', { p_cust: me.c, p_token: me.k }).then(({ data }) => {
+      const b = data?.bills?.find((x) => new Date(x.at).getTime() > since);
+      if (b) setBill(b);
+    });
+    const tm = setInterval(look, 5000); return () => clearInterval(tm);
+  }, [me]);
+  if (s === undefined) return <Page><p className="mut">Loading…</p></Page>;
+  if (!s) return <Page><h2>Shop not found</h2><Foot /></Page>;
+  async function go(e) {
+    e.preventDefault(); setErr('');
+    const { data, error } = await supabase.rpc('counter_join', { p_slug: slugOf(), p_phone: f.phone, p_name: f.name, p_offers: f.offers });
+    if (error) setErr(friendly(error)); else setMe(data);
+  }
+  if (me) return (
+    <Page>
+      <Head s={s} />
+      {bill ? <div className="card" style={{ borderColor: 'var(--good)' }}>
+        <h3>Your bill #{bill.no}: {inr(bill.total)}</h3>
+        <span className="small mut">{bill.items}</span>
+        <a className="btn" href={`/me?c=${me.c}&k=${me.k}`}>See your bill{bill.due > 0 ? ' and pay' : ''}</a>
+      </div> : <div className="card"><h3>Thanks{me.name && !/^Customer \d/.test(me.name) ? `, ${me.name.split(' ')[0]}` : ''}! ✓</h3><p className="mut" style={{ margin: 0 }}>The cashier can see you now. Your bill will appear here and on WhatsApp.</p></div>}
+      <a className="btn ghost" href={`/me?c=${me.c}&k=${me.k}`}>My bills{s.loyalty ? ' and points' : ''}</a>
+      <Foot />
+    </Page>
+  );
+  return (
+    <Page>
+      <Head s={s} />
+      <form className="card" onSubmit={go}>
+        <h3>Get your bill on WhatsApp</h3>
+        <label>Mobile number<input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} inputMode="tel" autoComplete="tel" required /></label>
+        <label>Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoComplete="name" maxLength={80} /></label>
+        <label className="sw"><input type="checkbox" checked={f.offers} onChange={(e) => setF({ ...f, offers: e.target.checked })} /> Send me offers{s.loyalty ? ' and my points' : ''} on WhatsApp</label>
+        {err && <p className="err">{err}</p>}
+        <button className="btn">Continue</button>
+        <span className="small mut">Your number goes only to {s.name}. You can stop messages any time.</span>
+      </form>
+      <Foot />
+    </Page>
+  );
+}

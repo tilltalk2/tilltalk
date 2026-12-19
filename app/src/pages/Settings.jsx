@@ -7,7 +7,7 @@ import { supabase, friendly } from '../lib/supabase.js';
 import { useSession, toast } from '../lib/session.jsx';
 import { inr, STORE_TYPES, GST_RATES } from '../lib/format.js';
 import Staff from './Staff.jsx';
-import { BillSettings, Controls, PublicPages, ReferShop, Packages, PayPlan } from './SettingsMore.jsx';
+import { BillSettings, Controls, PublicPages, ReferShop, Packages, PayPlan, CounterQr } from './SettingsMore.jsx';
 import { AddonsCard } from '../lib/addons.jsx';
 
 export default function Settings() {
@@ -28,6 +28,7 @@ export default function Settings() {
       {s.can('settings') && <BillSettings store={store} onSaved={s.refresh} />}
       {s.can('settings') && <Products storeId={store.id} />}
       {s.can('settings') && <Packages store={store} />}
+      {s.can('settings') && <CounterQr store={store} />}
       {s.can('settings') && <PublicPages store={store} onSaved={s.refresh} />}
       {s.role === 'owner' && <ReferShop store={store} />}
       <button className="btn ghost" onClick={logOut}>Log out</button>

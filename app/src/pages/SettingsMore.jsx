@@ -68,12 +68,13 @@ export function BillSettings({ store, onSaved }) {
 // Owner-only limits for staff.
 export function Controls({ store, onSaved }) {
   const st = store.settings || {};
-  const [f, setF] = useState({ cap: st.staff_max_disc_pct ?? '', limit: st.credit_limit ?? '' });
+  const [f, setF] = useState({ cap: st.staff_max_disc_pct ?? '', limit: st.credit_limit ?? '', margin: st.min_margin_pct ?? 5 });
   async function save(e) {
     e.preventDefault();
     await saveSettings(store, {
       staff_max_disc_pct: f.cap === '' ? null : Math.min(100, Math.max(0, +f.cap)),
       credit_limit: f.limit === '' ? null : Math.max(0, +f.limit),
+      min_margin_pct: f.margin === '' ? 5 : Math.min(90, Math.max(0, +f.margin)),
     }, onSaved);
   }
   return (
@@ -82,6 +83,7 @@ export function Controls({ store, onSaved }) {
       <div className="grid2">
         <label>Most discount a cashier can give (%)<input value={f.cap} onChange={(e) => setF({ ...f, cap: e.target.value })} type="number" min="0" max="100" step="0.5" inputMode="decimal" placeholder="No limit" /></label>
         <label>Credit limit per customer (₹)<input value={f.limit} onChange={(e) => setF({ ...f, limit: e.target.value })} type="number" min="0" inputMode="decimal" placeholder="No limit" /></label>
+        <label>Warn me when profit on an item falls below (%)<input value={f.margin} onChange={(e) => setF({ ...f, margin: e.target.value })} type="number" min="0" max="90" inputMode="decimal" /></label>
       </div>
       <p className="small mut" style={{ margin: 0 }}>Above the discount limit, the cashier taps “Ask owner” and you say yes or no from your phone (Home → Discount requests). Cashiers can't give credit beyond the limit; you can set a different limit for a customer on their page.</p>
       <button className="btn ghost">Save</button>
@@ -252,5 +254,41 @@ export function PayPlan({ store, plans }) {
       </>}
       {sent.map((x) => <span key={x.id} className="small mut">{inr(x.amount)} · ref {x.utr} · {x.status === 'submitted' ? 'waiting for TillTalk' : x.status}</span>)}
     </form>
+  );
+}
+
+// The QR customers scan at the counter to get their bill on WhatsApp.
+export function CounterQr({ store }) {
+  const [slug, setSlug] = useState(store.slug || null);
+  const [qr, setQr] = useState('');
+  const [poster, setPoster] = useState(false);
+  useEffect(() => { if (slug) QRCode.toDataURL(`${location.origin}/join/${slug}`, { margin: 1, width: 600 }).then(setQr); }, [slug]);
+  async function make() {
+    const { data, error } = await supabase.rpc('counter_slug', { p_store: store.id });
+    if (error) toast(friendly(error)); else setSlug(data);
+  }
+  useEffect(() => { if (poster) setTimeout(() => window.print(), 400); }, [poster]);
+  if (poster) return (
+    <div style={{ position: 'fixed', inset: 0, background: '#fff', color: '#000', zIndex: 50, display: 'grid', placeItems: 'center', textAlign: 'center', padding: 20 }}>
+      <style>{'@page { size: A5; margin: 10mm } @media print { .noprint { display: none } } '}</style>
+      <div style={{ font: '20px Arial', display: 'grid', gap: 10, justifyItems: 'center' }}>
+        {store.settings?.logo && <img src={store.settings.logo} alt="" style={{ maxHeight: 60 }} />}
+        <b style={{ fontSize: 28 }}>{store.name}</b>
+        <div style={{ fontSize: 26, fontWeight: 700 }}>Scan to get your bill on WhatsApp</div>
+        <img src={qr} alt="QR code" style={{ width: 260 }} />
+        <div>No paper. Earn points. Get special offers.</div>
+        <div className="noprint" style={{ display: 'flex', gap: 8 }}><button className="btn" onClick={() => window.print()}>Print</button><button className="btn ghost" onClick={() => setPoster(false)}>Close</button></div>
+      </div>
+    </div>
+  );
+  return (
+    <section className="card">
+      <h3>“Scan for your bill” QR</h3>
+      <p className="small mut" style={{ margin: 0 }}>Put this at the counter. Customers scan it and type their number; it appears on your bill screen to tap, so nobody reads numbers out in the queue. They're saved as customers, with their yes to offers.</p>
+      {slug ? <>
+        {qr && <img src={qr} alt="Counter QR code" style={{ width: 160, background: '#fff', borderRadius: 8, padding: 6 }} />}
+        <button className="btn ghost" onClick={() => setPoster(true)}>Print the counter poster</button>
+      </> : <button className="btn ghost" onClick={make}>Make my counter QR</button>}
+    </section>
   );
 }

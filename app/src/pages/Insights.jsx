@@ -89,6 +89,12 @@ export function DaySummary() {
 // Sales insights for a period: trends, busy hours and days, best sellers, best customers.
 export function Insights() {
   const { store } = useSession();
+  const [lowM, setLowM] = useState(null);
+  useEffect(() => {
+    const min = +(store.settings?.min_margin_pct ?? 5);
+    supabase.from('products').select('id,name,price,cost').eq('store_id', store.id).eq('active', true).not('cost', 'is', null).gt('price', 0).limit(5000)
+      .then(({ data }) => setLowM((data || []).map((p) => ({ ...p, m: ((p.price - p.cost) / p.price) * 100 })).filter((p) => p.m < min).sort((a, b) => a.m - b.m)));
+  }, [store.id]);
   const today = localDate();
   const ranges = [['7 days', shift(today, -6)], ['30 days', shift(today, -29)], ['90 days', shift(today, -89)], ['1 year', shift(today, -364)]];
   const [r, setR] = useState(1);
@@ -116,6 +122,10 @@ export function Insights() {
           <b style={{ color: 'var(--acc)' }}>{d.lapsed} customers haven't come back in 2 months</b>
           <span className="small mut">Send them a “we miss you” offer to win them back.</span>
         </Link>}
+        {lowM?.length > 0 && <section className="card" style={{ borderColor: 'var(--warn)' }}><h3>Low or no profit</h3>
+          <span className="small mut">Cost is close to or above the selling price. Raise the price, or buy cheaper.</span>
+          {lowM.slice(0, 20).map((p) => <div className="bx" key={p.id} style={{ color: 'var(--ink)', fontSize: 15 }}><span>{p.name} · cost {inr(p.cost)}, sells {inr(p.price)}</span><b style={{ color: p.m < 0 ? 'var(--acc)' : 'var(--warn)' }}>{p.m.toFixed(1)}%</b></div>)}
+        </section>}
         <section className="card"><h3>Busiest days</h3><Bars rows={d.by_dow.map((x) => ({ k: DOW[x.dow], sales: x.sales }))} label="sales" /></section>
         <section className="card"><h3>Busiest hours</h3><Bars rows={d.by_hour.map((x) => ({ k: hr(x.h), sales: x.sales }))} label="sales" />
           <span className="small mut">Plan staff and stock for your busy hours.</span></section>

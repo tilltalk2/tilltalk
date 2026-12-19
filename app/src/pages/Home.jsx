@@ -8,7 +8,7 @@ import { Icon, Loading } from '../lib/ui.jsx';
 import { useAddons } from '../lib/addons.jsx';
 
 export default function Home() {
-  const { store, role, can } = useSession();
+  const { store, role, can, stores } = useSession();
   const [d, setD] = useState(null);
   const [asks, setAsks] = useState(0);
   const addons = useAddons();
@@ -119,6 +119,9 @@ export default function Home() {
           can('settings') && ['/gst', tr('GST report')],
           can('settings') && ['/summary', 'Day summary'],
           can('settings') && ['/insights', 'Insights'],
+          can('settings') && addons.has('pnl') && ['/pnl', 'Profit and loss'],
+          can('settings') && addons.has('upi_match') && ['/upi-match', 'Match UPI with bank'],
+          can('settings') && addons.has('transfers') && (stores || []).length > 1 && ['/transfers', 'Stock transfers'],
           ['/vouchers', 'Gift vouchers'],
           addons.has('delivery') && ['/deliveries', 'Home delivery'],
           addons.has('warranty') && ['/warranty', 'Warranty lookup'],
