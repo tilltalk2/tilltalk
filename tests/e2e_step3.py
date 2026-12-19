@@ -79,7 +79,7 @@ async def main():
         await pg.goto(BASE + '/bill/new'); await pg.wait_for_timeout(1500)
         await pg.locator('.chips .chip').first.click()
         await pg.get_by_label('Customer mobile').fill('9999911113'); await pg.get_by_label('Name', exact=True).fill('Credit Customer')
-        await pg.get_by_role('button', name='Credit').click(); await pg.get_by_role('button', name='Save bill').click()
+        await pg.get_by_role('button', name='Credit', exact=True).click(); await pg.get_by_role('button', name='Save bill').click()
         await has('Pending')
         await pg.goto(BASE + '/reminders'); await has('Ready to send today')
         ok(await has('Credit Customer'), 'the credit bill shows up as a payment reminder')

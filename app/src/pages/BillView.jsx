@@ -127,7 +127,7 @@ export default function BillView() {
         {+b.wallet_used > 0 && <div className="r"><span>Paid from wallet</span><span>{inr(b.wallet_used)}</span></div>}
         {+b.voucher_used > 0 && <div className="r"><span>Gift voucher</span><span>{inr(b.voucher_used)}</span></div>}
         {+b.due_cut > 0 && <div className="r"><span>Returns taken off</span><span>{inr(b.due_cut)}</span></div>}
-        <div className="r"><span>{b.payment_mode === 'Credit' ? 'On credit' : 'Paid'} · {modeText(b)}</span><span>{inr(b.total - b.advance)}</span></div>
+        <div className="r"><span>{b.payment_mode === 'Credit' ? 'On credit' : +b.advance > 0 ? 'Paid now' : 'Paid'} · {modeText(b)}</span><span>{inr(b.total - b.advance)}</span></div>
         {rets.map((r) => <div className="r" key={r.id}><span>Return #{r.return_no} · {r.refund_via === 'Wallet' ? 'store credit' : r.refund_via === 'Dues' ? 'off dues' : r.refund_via}</span><span>−{inr(r.amount)}</span></div>)}
         {(b.payment_mode === 'UPI' || (b.payment_mode === 'Split' && +b.split?.UPI > 0)) && <div className="r"><span>UPI</span><span>{b.upi_confirmed_at ? 'Paid ✓' : 'Waiting for payment'}</span></div>}
         {b.payment_mode === 'Credit' && <div className="r"><span>Status</span><span>{b.paid_at ? `Paid ${dstr(b.paid_at)}${b.paid_via ? ' by ' + b.paid_via : ''}` : 'Pending'}</span></div>}

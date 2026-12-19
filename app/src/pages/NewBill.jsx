@@ -342,7 +342,7 @@ export default function NewBill() {
       {weigh && <WeightDialog product={weigh.p} qty={weigh.k != null ? cart[weigh.k]?.qty : null}
         onDone={(q) => (weigh.k != null ? setLineQty(weigh.k, q) : addQty(weigh.p, q))} onClose={() => setWeigh(null)} />}
       {scan && <Scanner keepOpen title="Scan items" onCode={onScan} onClose={() => setScan(false)}
-        doneText={cart.length ? `Done · ${cart.length} lines · ${inr(t.total)}` : 'Done scanning'}
+        doneText={cart.length ? `Done · ${cart.reduce((a, i) => a + (i.loose ? 1 : i.qty), 0)} items · ${inr(t.total)}` : 'Done scanning'}
         info={cart.length > 0 && <div className="list" style={{ maxHeight: 180, overflowY: 'auto' }}>
           {cart.slice().reverse().slice(0, 6).map((i, k) => <div className="item" key={(i.pid || i.name) + k} style={{ cursor: 'default', padding: '6px 0' }}>
             <div className="grow small">{i.name}</div><span className="small">× {fmtQty(i.qty)}</span><b className="small">{inr(i.price * i.qty)}</b>

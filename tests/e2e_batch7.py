@@ -21,15 +21,18 @@ def ok(c, name):
     if c: passed += 1; print('  ✓', name)
     else: failed += 1; print('  ✗', name)
 
+import random
+BOOK = '99999' + str(random.randint(30000, 99999))
 before = get(f'stores?id=eq.{S}&select=settings,packs')[0]
 
 # Clean test leftovers from earlier runs
 for t in get(f'tabs?store_id=eq.{S}&select=id'): requests.delete(f'{U}/rest/v1/tabs?id=eq.{t["id"]}', headers=H)
 patch(f'products?store_id=eq.{S}&name=like.B7*', {'active': False})
+patch(f'customers?store_id=eq.{S}&phone=eq.9999922206', {'extra': {}})
 patch(f'stores?id=eq.{S}', {'packs': list(set((before['packs'] or []) + ['tables', 'appointments', 'expiry', 'school'])),
                              'settings': {**before['settings'], 'credit_limit': None, 'staff_max_disc_pct': None, 'printer': '80', 'address': 'Shop 4, MG Road, Pune 411001', 'bill_terms': 'Exchange within 7 days.'}})
-post('products', [{'store_id': S, 'name': 'B7 Rice loose', 'price': 60, 'gst_rate': 5, 'loose': True, 'unit': 'kg'},
-                  {'store_id': S, 'name': 'B7 Shirt', 'price': 1000, 'gst_rate': 5, 'stock': 10}])
+post('products', [{'store_id': S, 'name': 'B7 Rice loose', 'price': 60, 'gst_rate': 5, 'loose': True, 'unit': 'kg', 'stock': None},
+                  {'store_id': S, 'name': 'B7 Shirt', 'price': 1000, 'gst_rate': 5, 'loose': False, 'unit': '', 'stock': 10}])
 
 async def main():
     async with async_playwright() as p:
@@ -77,18 +80,18 @@ async def main():
         await pg.locator('.chips button', has_text='9999922201').first.click()
         ok(await has('B7 held item'), 'tapping it brings the bill back')
         await pg.get_by_role('button', name='Save bill').click()
-        ok(await has('saved'), 'the held bill is saved')
+        await pg.wait_for_url(re.compile(r'/bill/[0-9a-f-]{36}'), timeout=15000); ok(True, 'the held bill is saved')
         ok(len(get(f'tabs?store_id=eq.{S}&kind=eq.hold')) == 0, 'and is no longer on hold')
 
         print('Sizes and colours')
         await pg.goto(BASE + '/settings'); await has('Products and prices')
         await pg.get_by_role('button', name='Add product').click()
-        await pg.get_by_label('Name', exact=True).fill('B7 Kurta')
-        await pg.get_by_label('Price incl. GST (₹)').fill('899')
-        await pg.get_by_label('Comes in sizes or colours').check()
-        await pg.get_by_label('Sizes (comma separated)').fill('M, L')
-        await pg.get_by_label('Colours (comma separated)').fill('Red')
-        await pg.get_by_role('button', name='Save', exact=True).click()
+        dlg = pg.get_by_role('dialog', name='Add product'); await dlg.get_by_label('Name', exact=True).fill('B7 Kurta')
+        await dlg.get_by_label('Price incl. GST (₹)').fill('899')
+        await dlg.get_by_label('Comes in sizes or colours').check()
+        await dlg.get_by_label('Sizes (comma separated)').fill('M, L')
+        await dlg.get_by_label('Colours (comma separated)').fill('Red')
+        await dlg.get_by_role('button', name='Save', exact=True).click()
         ok(await has('2 options added'), 'one product in 2 sizes makes 2 options')
         await new_bill()
         await pg.locator('.chips button', has_text='B7 Kurta ▸').click()
@@ -102,7 +105,7 @@ async def main():
         await pg.get_by_role('dialog').get_by_role('button', name='Add', exact=True).click()
         ok(await pg.locator('.cart').get_by_text('0.5 kg').count() == 1, 'the line shows 0.5 kg')
         ok(await has('₹929'), 'bill total ₹899 + ₹30')
-        await pg.get_by_role('button', name='Save bill').click(); await has('saved')
+        await pg.get_by_role('button', name='Save bill').click(); await pg.wait_for_url(re.compile(r'/bill/[0-9a-f-]{36}'), timeout=15000)
 
         print('Wallet')
         cust = get(f'customers?store_id=eq.{S}&phone=eq.9999922201&select=id')[0]['id']
@@ -135,7 +138,7 @@ async def main():
         await new_bill('9999922203')
         await pg.get_by_label('Search products or type a barcode').fill('B7 Shirt')
         await pg.locator('.chips button', has_text='B7 Shirt').click(); await pg.locator('.chips button', has_text='B7 Shirt').click()
-        await pg.get_by_role('button', name='Save bill').click(); await has('saved')
+        await pg.get_by_role('button', name='Save bill').click(); await pg.wait_for_url(re.compile(r'/bill/[0-9a-f-]{36}'), timeout=15000)
         await pg.get_by_role('button', name='Return items').click()
         await pg.get_by_label('How many B7 Shirt returned').fill('1')
         await pg.get_by_role('button', name='Store credit').click()
@@ -207,7 +210,7 @@ async def main():
         await pub.wait_for_selector('text=Book an appointment', timeout=12000)
         await pub.locator('.chips').nth(0).locator('button').nth(1).click()
         await pub.locator('.chips').nth(1).locator('button').first.click()
-        await pub.get_by_label('Your name').fill('B7 Booker'); await pub.get_by_label('Mobile').fill('9999922205')
+        await pub.get_by_label('Your name').fill('B7 Booker'); await pub.get_by_label('Mobile').fill(BOOK)
         await pub.get_by_role('button', name='Ask for this time').click()
         try: await pub.wait_for_selector('text=Request sent', timeout=12000); ok(True, 'a customer can ask for an appointment online')
         except Exception: ok(False, 'a customer can ask for an appointment online')
@@ -215,7 +218,7 @@ async def main():
         ok(await has('Asked online') and await has('B7 Booker'), 'the shop sees the request')
         await pg.locator('.card', has_text='B7 Booker').get_by_role('button', name='Confirm', exact=True).click()
         await pg.wait_for_timeout(1500)
-        ok(get(f'appointments?store_id=eq.{S}&phone=eq.9999922205&select=status')[0]['status'] == 'confirmed', 'the shop confirms it')
+        ok(get(f'appointments?store_id=eq.{S}&phone=eq.{BOOK}&select=status')[0]['status'] == 'confirmed', 'the shop confirms it')
 
         print('Feedback')
         bl = get(f'bills?id=eq.{split_bill}&select=id,pay_token')[0]
@@ -226,13 +229,13 @@ async def main():
         await pub.get_by_role('button', name='Send').click()
         try: await pub.wait_for_selector('text=Thank you', timeout=12000); ok(True, 'a customer can rate the visit')
         except Exception: ok(False, 'a customer can rate the visit')
-        ok(len(get(f'alerts?store_id=eq.{S}&text=like.*B7 slow billing*&select=id')) == 1, 'a low rating alerts the owner')
+        ok(len(get(f'alerts?store_id=eq.{S}&text=like.*B7 slow billing*&bill_id=eq.{split_bill}&select=id')) == 1, 'a low rating alerts the owner')
 
         print('Restaurant tables')
         await pg.goto(BASE + '/tables'); await has('Open a table')
         await pg.get_by_role('button', name='Table 3', exact=True).click()
         await has('Bill table'); await item('B7 Tea', 20)
-        await pg.get_by_role('button', name='Save table').click()
+        await pg.screenshot(path='/tmp/t1.png'); await pg.get_by_role('button', name='Save table').click()
         ok(await has('Table 3') and await has('new items not sent to kitchen'), 'table saved with items')
         await pg.locator('.card', has_text='Table 3').get_by_role('button', name='KOT', exact=True).click()
         ok(await has('KOT · Table 3') and await has('B7 Tea'), 'the kitchen ticket lists the new items')
@@ -241,7 +244,7 @@ async def main():
         ok(await has('Nothing new for the kitchen'), 'nothing new: no second ticket')
         await pg.locator('.card', has_text='Table 3').get_by_role('button', name='Add items / bill').click()
         await has('B7 Tea'); await pg.get_by_role('button', name='Save bill').click()
-        ok(await has('saved'), 'the table is billed')
+        await pg.wait_for_url(re.compile(r'/bill/[0-9a-f-]{36}'), timeout=15000); ok(True, 'the table is billed')
         ok(len(get(f'tabs?store_id=eq.{S}&kind=eq.table')) == 0, 'and closed')
 
         print('School fees')
@@ -252,7 +255,7 @@ async def main():
         await pg.get_by_role('button', name='Add', exact=True).click()
         ok(await has('Student added') and await has('B7 Asha'), 'a student is added')
         await pg.get_by_label('Fee name').fill('B7 Term fee'); await pg.get_by_label('Amount per student (₹)').fill('2500')
-        await pg.get_by_role('button', name=re.compile('^B7-5A')).click()
+        await pg.get_by_role('button', name=re.compile(r'^B7-5A \(')).click()
         await pg.get_by_role('button', name='Make fee bills').click()
         ok(await has('1 fee bills made'), 'fee bills made for the class')
         fb = get(f'bills?store_id=eq.{S}&payment_mode=eq.Credit&select=total,bill_items(name)&order=created_at.desc&limit=1')[0]
@@ -273,6 +276,7 @@ async def main():
 
 asyncio.run(main())
 # put the store back
+patch(f'products?store_id=eq.{S}&name=like.B7*', {'active': False})
 patch(f'stores?id=eq.{S}', {'settings': before['settings'], 'packs': before['packs']})
 rpc('set_public_pages', {'p_store': S, 'p_catalogue': False, 'p_booking': False})
 patch(f'stores?id=eq.{S}', {'settings': before['settings']})
