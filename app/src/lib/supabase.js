@@ -41,9 +41,13 @@ export function friendly(err) {
 export async function staffFn(body) {
   const { data, error } = await supabase.functions.invoke('staff', { body });
   if (error) {
-    let msg = error.message;
-    try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch { /* keep message */ }
-    if (/Failed to send|not found|404/i.test(msg)) msg = 'The staff function isn\'t set up in Supabase yet (see SETUP.md, step 7).';
+    let msg = error.message, fromFn = false;
+    try { const j = await error.context.json(); if (j?.error) { msg = j.error; fromFn = true; } } catch { /* keep message */ }
+    // Only a missing function (no answer of its own) means it isn't set up; the function's own
+    // messages such as "Store owner not found." are shown as they are.
+    if (!fromFn && (error.name === 'FunctionsFetchError' || error.context?.status === 404)) {
+      msg = navigator.onLine ? 'The staff function isn\'t set up in Supabase yet (see SETUP.md, step 7).' : 'No internet. Try again when you\'re online.';
+    }
     throw new Error(msg);
   }
   return data;
