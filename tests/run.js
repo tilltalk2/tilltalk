@@ -566,6 +566,35 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   ok(await fails('meena', `insert into salary_moves(store_id,user_id,month,kind,amount) values ($1,$2,current_date,'bonus',5000)`, [A, U.meena]), 'only the owner records salary');
   await as(null, `update addons set price = 0`); await as(null, `update plans set addons='{}'`);
   }
+  {
+  console.log('\nBatch 9: profit and loss, counter check-in, margins, transfers');
+  const anon = async (q, params = []) => { await db.exec('set role anon;'); try { return (await db.query(q, params)).rows; } finally { await db.exec('reset role;'); } };
+  const today = (await as('ravi', 'select public.store_today($1) d', [A]))[0].d;
+  const pl = (await as('ravi', 'select public.pnl($1,$2,1) p', [A, today]))[0].p;
+  ok(pl.length === 1 && +pl[0].sales > 0 && 'cogs' in pl[0] && 'gst_out' in pl[0], 'profit and loss for this month');
+  ok(await fails('suresh', 'select public.pnl($1,$2,1)', [A, today]), 'cashiers can\'t see profit and loss');
+  const slug = (await as('meena', 'select public.counter_slug($1) s', [A]))[0].s;
+  const j = (await anon(`select public.counter_join($1,'9620000001','Scan Sita',true) j`, [slug]))[0].j;
+  ok(j.c && /^[0-9a-f]{32}$/.test(j.k), 'a customer checks in by scanning the counter QR');
+  const sc = (await as('suresh', `select c.consent_via, k.phone from checkins k join customers c on c.id=k.customer_id where k.store_id=$1`, [A]))[0];
+  ok(sc.phone === '9620000001' && sc.consent_via === 'QR', 'the cashier sees them, and their yes to offers is saved');
+  ok(await fails(null, `select public.counter_join($1,'12345','x')`, [slug]), 'a wrong mobile number is refused');
+  const mp = (await as('meena', `insert into products(store_id,name,price,cost,gst_rate) values ($1,'Margin test',100,80,5) returning id`, [A]))[0].id;
+  await as('meena', 'update products set cost=97 where id=$1', [mp]);
+  ok((await as('ravi', `select count(*)::int n from alerts where text like 'Low margin: Margin test%'`))[0].n === 1, 'a cost rise leaving 3% profit warns the owner');
+  await as('meena', 'update products set cost=110 where id=$1', [mp]);
+  ok((await as('ravi', `select count(*)::int n from alerts where text like 'Selling below cost: Margin test%'`))[0].n === 1, 'selling below cost warns the owner');
+  // a second branch owned by Ravi
+  const A2 = (await as('ravi', `select public.create_store('Sharma Branch 2','Ravi Sharma','Grocery','Pune','9876500077','','','','growth') id`).catch((e) => { console.log(e.message); return [{}]; }))[0].id;
+  if (A2) {
+    await as('admin', `select public.admin_set_plan($1,null,'active')`, [A2]);
+    const tp = (await as('meena', `insert into products(store_id,name,price,gst_rate,stock,barcode) values ($1,'Transfer item',50,5,20,'7770001') returning id`, [A]))[0].id;
+    await as('ravi', `select public.transfer_stock($1,$2,$3::jsonb,'weekly')`, [A, A2, JSON.stringify([{ product_id: tp, qty: 8 }])]);
+    ok(+(await as('ravi', 'select stock from products where id=$1', [tp]))[0].stock === 12 && +(await as('ravi', `select stock from products where store_id=$1 and barcode='7770001'`, [A2]))[0].stock === 8, 'stock moves from one branch to the other (20 → 12 and 8)');
+    ok(await fails('ravi', `select public.transfer_stock($1,$2,$3::jsonb)`, [A, A2, JSON.stringify([{ product_id: tp, qty: 50 }])], 'Only'), 'can\'t send more than is in stock');
+    ok(await fails('suresh', `select public.transfer_stock($1,$2,$3::jsonb)`, [A, A2, JSON.stringify([{ product_id: tp, qty: 1 }])]), 'cashiers can\'t transfer stock');
+  } else ok(false, 'second branch for transfer test');
+  }
   await as(null, 'delete from stores where id=$1', [A]);
   ok((await as(null, 'select count(*)::int n from stock_moves')).length === 1, 'deleting a whole store still works');
 
