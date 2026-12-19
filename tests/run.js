@@ -595,6 +595,25 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
     ok(await fails('suresh', `select public.transfer_stock($1,$2,$3::jsonb)`, [A, A2, JSON.stringify([{ product_id: tp, qty: 1 }])]), 'cashiers can\'t transfer stock');
   } else ok(false, 'second branch for transfer test');
   }
+  {
+  console.log('\nBatch 10: database-side counting');
+  const h = (await as('suresh', 'select public.home_summary($1) h', [A]))[0].h;
+  const today = (await as('ravi', `select coalesce(sum(total),0) s, count(*)::int n from bills where store_id=$1 and cancelled_at is null and public.store_date($1, created_at)=public.store_today($1)`, [A]))[0];
+  ok(+h.today === +today.s && h.today_bills === today.n && h.days.length === 14 && h.recent.length > 0, 'home summary matches today\'s bills');
+  const due = (await as('ravi', `select coalesce(sum(credit_due),0) s from customer_stats where store_id=$1`, [A]))[0].s;
+  ok(+h.credit_due === +due, 'home summary credit due matches customers');
+  ok(await fails('anita', 'select public.home_summary($1)', [A]), 'another shop can\'t read the summary');
+  const cp = (await as('suresh', `select public.customer_page($1,'',5,0) p`, [A]))[0].p;
+  const cnt = (await as('ravi', 'select count(*)::int n from customers where store_id=$1', [A]))[0].n;
+  ok(cp.total === cnt && cp.rows.length === Math.min(5, cnt), 'customer list pages through all customers');
+  const one = (await as('ravi', `select phone from customers where store_id=$1 limit 1`, [A]))[0].phone;
+  ok((await as('suresh', `select public.customer_page($1,$2,50,0) p`, [A, one.slice(-6)]))[0].p.rows.some((r) => r.phone === one), 'search by part of a mobile number');
+  const au = (await as('suresh', `select public.audience($1,'all') a`, [A]))[0].a;
+  const agreed = (await as('ravi', `select count(*)::int n from customers where store_id=$1 and not opted_out and consent_at is not null and phone<>''`, [A]))[0].n;
+  ok(au.counts.all === agreed && au.ids.length === agreed, 'offer groups count only customers who agreed');
+  const rf = (await as('suresh', 'select public.reminder_feed($1) r', [A]))[0].r;
+  ok(Array.isArray(rf.bills) && Array.isArray(rf.cycles), 'reminder feed returns bills and buying cycles');
+  }
   await as(null, 'delete from stores where id=$1', [A]);
   ok((await as(null, 'select count(*)::int n from stock_moves')).length === 1, 'deleting a whole store still works');
 
