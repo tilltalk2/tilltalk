@@ -1,4 +1,4 @@
-import { Logo, AppIcon, PoweredBy } from '../lib/brand.jsx';
+import { Logo, AppIcon, PoweredBy, useBrandSite } from '../lib/brand.jsx';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { SUPPORT_EMAIL } from './Legal.jsx';
@@ -89,6 +89,7 @@ const TOPICS = [
 
 // /help — short how-to guides, for shops and their staff.
 export default function Help({ standalone }) {
+  useBrandSite(!!standalone);
   const [q, setQ] = useState('');
   const ql = q.trim().toLowerCase();
   const shown = TOPICS.filter(([t, s]) => !ql || t.toLowerCase().includes(ql) || s.some((x) => x.toLowerCase().includes(ql)));

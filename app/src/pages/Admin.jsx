@@ -71,10 +71,11 @@ export default function Admin() {
     { to: '/admin/requests', icon: '⬆️', label: 'Plan requests', sub: reqs.length ? `${reqs.length} waiting` : 'None', color: C.amber, badge: reqs.length || null, warn: true },
     { to: '/admin/addons', icon: '🧩', label: 'Add-on prices', sub: 'Prices, plan bundles', color: C.violet },
     { to: '/admin/plans', icon: '⭐', label: 'Plans', sub: 'Prices and limits', color: C.amber },
+    { to: '/admin/website', icon: '🌐', label: 'Website', sub: 'WhatsApp, shop stories', color: C.teal },
     { to: '/setup-sheet', icon: '📋', label: 'Setup sheet', sub: 'For shop visits', color: C.teal },
     { to: '/help', icon: '❓', label: 'Help guide', sub: 'What shops see', color: C.blue },
   ];
-  const TITLES = { approvals: ['🆕', 'New shops'], payments: ['💳', 'Payments'], stores: ['🏪', 'Stores'], requests: ['⬆️', 'Plan requests'], addons: ['🧩', 'Add-on prices'], plans: ['⭐', 'Plans'] };
+  const TITLES = { approvals: ['🆕', 'New shops'], payments: ['💳', 'Payments'], stores: ['🏪', 'Stores'], requests: ['⬆️', 'Plan requests'], addons: ['🧩', 'Add-on prices'], plans: ['⭐', 'Plans'], website: ['🌐', 'Website'] };
 
   return wrap(s, <>
     {!sec ? <>
@@ -135,6 +136,7 @@ export default function Admin() {
       {sec === 'payments' && <Payments stores={stores} plans={plans} onDone={load} />}
       {sec === 'addons' && <AddonPrices plans={plans} onSaved={load} />}
       {sec === 'plans' && <Plans plans={plans} onSaved={load} />}
+      {sec === 'website' && <Website />}
       {sec === 'stores' && <>
     <section style={{ display: 'grid', gap: 8 }}>
       <div className="row" style={{ alignItems: 'center' }}>
@@ -387,4 +389,54 @@ function StoreAddons({ x, onClose }) {
       </div>
     </div>
   );
+}
+
+// What visitors see on tilltalk.in: the WhatsApp chat button and shop owner stories.
+function Website() {
+  const [num, setNum] = useState('');
+  const [stories, setStories] = useState(null);
+  const [f, setF] = useState({ name: '', shop: '', city: '', quote: '' });
+  useEffect(() => {
+    supabase.rpc('site_info').then(({ data, error }) => {
+      if (error) { toast('Run database script 15 in Supabase to edit the website.'); setStories([]); return; }
+      setNum((data?.whatsapp || '').replace(/^91/, '')); setStories(data?.stories || []);
+    });
+  }, []);
+  async function save(key, value, msg = 'Saved') {
+    const { error } = await supabase.rpc('admin_set_site', { p_key: key, p_value: value });
+    if (error) { toast(friendly(error)); return false; }
+    toast(msg); return true;
+  }
+  const saveStories = async (list) => { if (await save('site_stories', list)) setStories(list); };
+  if (!stories) return <Loading />;
+  return <>
+    <section className="card">
+      <h3>WhatsApp chat button</h3>
+      <span className="small mut">Shows as a green button on every part of the website. Leave empty to hide it.</span>
+      <form className="row" style={{ alignItems: 'end' }} onSubmit={(e) => { e.preventDefault(); const d = num.replace(/\D/g, '').slice(-10); save('site_whatsapp', { number: d ? '91' + d : '' }); }}>
+        <label>Mobile number<input inputMode="numeric" value={num} onChange={(e) => setNum(e.target.value)} placeholder="10-digit mobile" /></label>
+        <button className="btn fixed">Save</button>
+      </form>
+    </section>
+    <section className="card">
+      <h3>Shop owner stories</h3>
+      <span className="small mut">Short quotes from real shops using TillTalk, with their permission. The section stays hidden on the website until you add one.</span>
+      {stories.map((s, i) => (
+        <div key={i} className="item" style={{ cursor: 'default', alignItems: 'start' }}>
+          <div className="grow">“{s.quote}”<div className="small mut">{s.name} · {[s.shop, s.city].filter(Boolean).join(', ')}{s.hidden ? ' · hidden' : ''}</div></div>
+          <button className="chip" onClick={() => saveStories(stories.map((x, j) => j === i ? { ...x, hidden: !x.hidden } : x))}>{s.hidden ? 'Show' : 'Hide'}</button>
+          <button className="chip" onClick={() => saveStories(stories.filter((_, j) => j !== i))}>Remove</button>
+        </div>
+      ))}
+      <form style={{ display: 'grid', gap: 8 }} onSubmit={async (e) => { e.preventDefault(); if (!f.quote.trim() || !f.name.trim()) return toast('Add a name and a quote'); await saveStories([...stories, { name: f.name.trim(), shop: f.shop.trim(), city: f.city.trim(), quote: f.quote.trim().slice(0, 280) }]); setF({ name: '', shop: '', city: '', quote: '' }); }}>
+        <div className="row">
+          <label>Owner's name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+          <label>Shop<input value={f.shop} onChange={(e) => setF({ ...f, shop: e.target.value })} /></label>
+          <label>City<input value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} /></label>
+        </div>
+        <label>What they said<textarea maxLength={280} value={f.quote} onChange={(e) => setF({ ...f, quote: e.target.value })} placeholder="Udhaar comes back on time now, and customers love the WhatsApp bills." /></label>
+        <button className="btn" disabled={stories.length >= 12}>Add story</button>
+      </form>
+    </section>
+  </>;
 }

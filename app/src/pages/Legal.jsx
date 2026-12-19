@@ -1,10 +1,11 @@
-import { Logo, AppIcon, PoweredBy } from '../lib/brand.jsx';
+import { Logo, AppIcon, PoweredBy, useBrandSite } from '../lib/brand.jsx';
 import { Link } from 'react-router-dom';
 
 export const SUPPORT_EMAIL = 'tilltalk2@gmail.com';
 const UPDATED = '19 December 2026';
 
 function Doc({ title, children }) {
+  useBrandSite();
   return (
     <div className="legal">
       <header className="lhead"><Link to="/" className="brand" aria-label="TillTalk home"><Logo h={36} /></Link><Link to="/login" className="chip">Log in</Link></header>

@@ -13,3 +13,17 @@ export const AppIcon = ({ size = 28, style }) => <img src="/brand/app-icon.svg" 
 export const PoweredBy = ({ text = 'Powered by' }) => (
   <a href="https://tilltalk.in" target="_blank" rel="noopener" className="powered small mut">{text} <Logo h={18} /></a>
 );
+
+// Website pages use the logo's own colours (navy, cream and orange) and the TillTalk background.
+import { useEffect } from 'react';
+import { applyBg } from './look.js';
+export function useBrandSite(on = true) {
+  useEffect(() => {
+    if (!on) return undefined;
+    const r = document.documentElement;
+    r.classList.add('brandsite');
+    const prev = ['--bgimg', '--bgsize', '--bgrep'].map((k) => r.style.getPropertyValue(k));
+    applyBg('tilltalk');
+    return () => { r.classList.remove('brandsite'); ['--bgimg', '--bgsize', '--bgrep'].forEach((k, i) => r.style.setProperty(k, prev[i])); };
+  }, [on]);
+}

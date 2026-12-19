@@ -625,6 +625,18 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   await as('ravi', `update store_look set bg='data:image/jpeg;base64,AAAA' where store_id=$1`, [A]);
   ok((await as('ravi', 'select bg from store_look where store_id=$1', [A]))[0].bg.startsWith('data:image/'), 'owner can upload a photo');
   }
+  {
+  console.log('\nWebsite settings');
+  ok((await as(null, 'select public.site_info() i'))[0].i.whatsapp === '919698899996', 'starts with the TillTalk WhatsApp number');
+  ok(await fails('ravi', `select public.admin_set_site('site_whatsapp', '{"number":"919876543210"}')`), 'a shop owner can\'t change the website');
+  await as('admin', `select public.admin_set_site('site_whatsapp', '{"number":"919876543210"}')`);
+  await as('admin', `select public.admin_set_site('site_stories', '[{"name":"Ravi","shop":"Ravi Stores","city":"Guntur","quote":"Udhaar comes back on time now."}]')`);
+  const si = (await as(null, 'select public.site_info() i'))[0].i;
+  ok((await as(null, `select has_function_privilege('anon','public.site_info()','execute') x`))[0].x, 'visitors who aren\'t logged in can read it');
+  ok(si.whatsapp === '919876543210' && si.stories.length === 1, 'visitors see the number and stories');
+  ok(await fails('admin', `select public.admin_set_site('site_whatsapp', '{"number":"12345"}')`), 'a wrong number is refused');
+  ok(await fails('admin', `select public.admin_set_site('upi', '{"id":"x@y"}')`), 'only website settings can be changed this way');
+  }
   await as(null, 'delete from stores where id=$1', [A]);
   ok((await as(null, 'select count(*)::int n from stock_moves')).length === 1, 'deleting a whole store still works');
 

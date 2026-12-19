@@ -25,7 +25,7 @@ async def main():
         await has('Today ·')
         await pg.goto(BASE + '/admin')
         ok(await has('admin') and await has('Due this month'), 'admin opens on the summary')
-        for t in ['New shops', 'Payments', 'Stores', 'Plan requests', 'Add-on prices', 'Plans', 'Setup sheet']:
+        for t in ['New shops', 'Payments', 'Stores', 'Plan requests', 'Add-on prices', 'Plans', 'Website', 'Setup sheet']:
             ok(await pg.locator('a.tile', has_text=t).count() >= 1, f'tile: {t}')
         ok(await pg.locator('table').count() == 0, 'no long store table on the front')
         await pg.screenshot(path='/tmp/a1.png', full_page=True)
@@ -39,6 +39,7 @@ async def main():
         await pg.goto(BASE + '/admin/payments'); ok(await has('UPI'), 'Payments section')
         await pg.goto(BASE + '/admin/approvals'); ok(await has('No shops waiting') or await has('Approve: free trial'), 'New shops section')
         await pg.goto(BASE + '/admin/requests'); ok(await has('No plan change requests') or await has('Approve'), 'Plan requests section')
+        await pg.goto(BASE + '/admin/website'); ok(await has('WhatsApp chat button') and await has('Shop owner stories'), 'Website section')
         ok(not errs, 'no page errors ' + '; '.join(errs[:2]))
         await b.close()
     print(f'\n{passed} passed, {failed} failed'); raise SystemExit(1 if failed else 0)
