@@ -637,6 +637,29 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   ok(await fails('admin', `select public.admin_set_site('site_whatsapp', '{"number":"12345"}')`), 'a wrong number is refused');
   ok(await fails('admin', `select public.admin_set_site('upi', '{"id":"x@y"}')`), 'only website settings can be changed this way');
   }
+  {
+  console.log('\nOnline shop orders');
+  const anon = async (q, params = []) => { await db.exec('set role anon;'); try { return (await db.query(q, params)).rows; } finally { await db.exec('reset role;'); } };
+  const anonFails = async (q, params = []) => { try { await anon(q, params); return false; } catch { return true; } };
+  const slug = (await as(null, 'select slug from stores where id=$1', [A]))[0].slug;
+  const cat = (await anon('select public.catalogue($1) c', [slug]))[0].c;
+  const p0 = cat.products[0];
+  const o = (await anon(`select * from public.place_web_order($1,'Lakshmi','98765 43210',$2::jsonb,'Deliver after 6')`, [slug, JSON.stringify([{ id: p0.id, qty: 2, price: 1 }])]))[0];
+  ok(o && o.order_no >= 1 && +o.total === +(p0.price * 2).toFixed(2), 'a visitor can place an order, priced from the shop\'s own list');
+  const row = (await as('suresh', 'select * from web_orders where id=$1', [o.order_id]))[0];
+  ok(row && row.status === 'new' && row.phone === '9876543210', 'staff see the new order');
+  ok((await as('anita', 'select * from web_orders where id=$1', [o.order_id])).length === 0, 'another shop can\'t see it');
+  ok(await anonFails(`select * from public.place_web_order($1,'X','12345',$2::jsonb)`, [slug, JSON.stringify([{ id: p0.id, qty: 1 }])]), 'a wrong mobile number is refused');
+  ok(await anonFails(`select * from public.place_web_order('no-such-shop','X','9876543210',$1::jsonb)`, [JSON.stringify([{ id: p0.id, qty: 1 }])]), 'unknown shop is refused');
+  ok(await anonFails(`select * from public.place_web_order($1,'X','9876543210','[]'::jsonb)`, [slug]), 'an empty order is refused');
+  ok(await anonFails('update web_orders set status=\'declined\''), 'visitors can\'t change orders');
+  ok(await fails('anita', `select public.web_order_set($1,'accepted')`, [o.order_id]), 'another shop can\'t acknowledge it');
+  await as('suresh', `select public.web_order_set($1,'accepted')`, [o.order_id]);
+  const r2 = (await as('ravi', 'select status, seen_by from web_orders where id=$1', [o.order_id]))[0];
+  ok(r2.status === 'accepted' && r2.seen_by, 'acknowledging records who did it');
+  for (let i = 0; i < 10; i++) await anon(`select * from public.place_web_order($1,'Spam','9000000001',$2::jsonb)`, [slug, JSON.stringify([{ id: p0.id, qty: 1 }])]).catch(() => {});
+  ok(await anonFails(`select * from public.place_web_order($1,'Spam','9000000001',$2::jsonb)`, [slug, JSON.stringify([{ id: p0.id, qty: 1 }])]), 'one number can\'t flood the shop with orders');
+  }
   await as(null, 'delete from stores where id=$1', [A]);
   ok((await as(null, 'select count(*)::int n from stock_moves')).length === 1, 'deleting a whole store still works');
 

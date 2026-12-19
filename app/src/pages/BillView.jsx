@@ -151,6 +151,7 @@ export default function BillView() {
               <Icon.wa /> Send bill on WhatsApp
             </a>
           )}
+          {!b.customer?.phone && !upiWait && <WalkInSend b={b} store={store} />}
           {!upiWait && (b.payment_mode !== 'Credit' || due) && b.payment_mode !== 'Split' && +b.total - +b.advance > 0 && (store.upi_id
             ? <button className="btn ghost" onClick={() => setQr(true)}>Show UPI QR for {inr(b.total - b.advance)}</button>
             : <p className="small mut" style={{ margin: 0 }}>Add your UPI ID in Settings to show a payment QR here.</p>)}
@@ -240,5 +241,24 @@ function ReturnForm({ b, rets, onClose, onDone }) {
         <div className="row"><button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save return'}</button><button type="button" className="btn ghost" onClick={onClose}>Close</button></div>
       </form>
     </div>
+  );
+}
+
+// Walk-in bill (no customer saved): type the customer's mobile to send the bill on WhatsApp.
+function WalkInSend({ b, store }) {
+  const [open, setOpen] = useState(false);
+  const [ph, setPh] = useState('');
+  const d = ph.replace(/\D/g, '').slice(-10);
+  const good = /^[6-9]\d{9}$/.test(d);
+  if (!open) return <button className="wa" onClick={() => setOpen(true)}><Icon.wa /> Send bill on WhatsApp</button>;
+  return (
+    <form className="card" style={{ width: '100%' }} onSubmit={(e) => { e.preventDefault(); if (good) window.open(waLink(d, billText(b, store)), '_blank'); }}>
+      <label>Customer's WhatsApp number<input autoFocus inputMode="tel" value={ph} onChange={(e) => setPh(e.target.value)} placeholder="10-digit mobile" /></label>
+      <div className="row">
+        <button className="wa" disabled={!good}><Icon.wa /> Send</button>
+        <button type="button" className="btn ghost fixed" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+      <span className="small mut">Tip: type the customer's mobile when making the bill, and the bill is sent to them and they're saved for reminders and offers.</span>
+    </form>
   );
 }

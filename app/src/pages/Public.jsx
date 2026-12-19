@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase, friendly } from '../lib/supabase.js';
 import { inr, waLink } from '../lib/format.js';
 
+const alertBox = (m) => { const el = document.getElementById('shop-err'); if (el) { el.textContent = m; el.focus?.(); } };
 const slugOf = () => decodeURIComponent(location.pathname.split('/')[2] || '');
 const Page = ({ children }) => <div className="center" style={{ alignItems: 'flex-start' }}><div style={{ width: 'min(560px,100%)', display: 'grid', gap: 14, textAlign: 'left' }}>{children}</div></div>;
 const Head = ({ s }) => (
@@ -19,6 +20,9 @@ export function Shop() {
   const [q, setQ] = useState({});
   const [find, setFind] = useState('');
   const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [sent, setSent] = useState(null);
+  const [busy, setBusy] = useState(false);
   useEffect(() => { supabase.rpc('catalogue', { p_slug: slugOf() }).then(({ data }) => setS(data || null)); }, []);
   const groups = useMemo(() => {
     if (!s) return [];
@@ -32,7 +36,23 @@ export function Shop() {
   const total = items.reduce((a, p) => a + p.price * q[p.id], 0);
   const step = (p) => (p.loose ? (['g', 'ml'].includes(p.unit) ? 100 : 0.5) : 1);
   const set = (p, by) => setQ((x) => ({ ...x, [p.id]: Math.max(0, Math.round(((+x[p.id] || 0) + by) * 1000) / 1000) }));
-  const text = `Hi ${s.name}, I'd like to order:\n\n${items.map((p) => `• ${p.name} × ${q[p.id]}${p.loose ? ' ' + (p.unit || 'kg') : ''} = ${inr(p.price * q[p.id])}`).join('\n')}\n\nTotal about ${inr(total)}${name ? `\nName: ${name}` : ''}\n\n(Sent from your TillTalk shop page)`;
+  const msg = (no) => `Hi ${s.name}, I'd like to order${no ? ` (order #${no})` : ''}:\n\n${items.map((p) => `• ${p.name} × ${q[p.id]}${p.loose ? ' ' + (p.unit || 'kg') : ''} = ${inr(p.price * q[p.id])}`).join('\n')}\n\nTotal about ${inr(total)}${name ? `\nName: ${name}` : ''}\n\n(Sent from your TillTalk shop page)`;
+  const mobile = phone.replace(/\D/g, '').slice(-10);
+  // Save the order for the shop's app, then open WhatsApp with it. The WhatsApp tab is opened
+  // straight away so phones don't block it; if saving fails the order still goes on WhatsApp.
+  async function send() {
+    if (!name.trim()) { alertBox('Please enter your name'); return; }
+    if (!/^[6-9]\d{9}$/.test(mobile)) { alertBox('Please enter your 10-digit mobile number'); return; }
+    const w = window.open('', '_blank');
+    setBusy(true);
+    const { data, error } = await supabase.rpc('place_web_order', { p_slug: slugOf(), p_name: name.trim(), p_phone: mobile, p_items: items.map((p) => ({ id: p.id, qty: q[p.id] })), p_note: '' });
+    setBusy(false);
+    const no = !error && data?.[0]?.order_no;
+    const url = waLink(s.phone, msg(no));
+    if (w) w.location.href = url; else location.href = url;
+    if (error && !/function|schema cache|not find/i.test(error.message || '')) { setSent({ err: friendly(error) }); return; }
+    setSent({ no }); setQ({});
+  }
   return (
     <Page>
       <Head s={s} />
@@ -52,10 +72,17 @@ export function Shop() {
         </section>
       ))}
       {!s.products.length && <p className="empty">No products listed yet.</p>}
+      {sent && (sent.err
+        ? <div className="card" role="status" style={{ borderColor: 'var(--warn)' }}><b>Your order went on WhatsApp</b><span className="small mut">{sent.err}</span></div>
+        : <div className="card" role="status" style={{ borderColor: 'var(--good)' }}><b style={{ color: 'var(--good)' }}>✓ Order {sent.no ? `#${sent.no} ` : ''}sent to {s.name}</b><span className="small mut">Send the WhatsApp message that just opened. The shop will confirm the price and when it's ready.</span></div>)}
       {items.length > 0 && <div className="card" style={{ position: 'sticky', bottom: 10 }}>
         <b>{items.length} items · about {inr(total)}</b>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" aria-label="Your name" />
-        <a className="wa" href={waLink(s.phone, text)} target="_blank" rel="noopener">Send order on WhatsApp</a>
+        <div className="row">
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" aria-label="Your name" autoComplete="name" />
+          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Mobile number" aria-label="Your mobile number" inputMode="tel" autoComplete="tel" />
+        </div>
+        <span id="shop-err" className="small" role="alert" tabIndex={-1} style={{ color: 'var(--acc)' }} />
+        <button className="wa" onClick={send} disabled={busy}>{busy ? 'Sending…' : 'Send order on WhatsApp'}</button>
         <span className="small mut">The shop will confirm the price and when it's ready.</span>
       </div>}
       <Foot />

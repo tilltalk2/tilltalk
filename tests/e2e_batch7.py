@@ -204,8 +204,15 @@ async def main():
         try: await pub.wait_for_selector('text=B7 Shirt', timeout=12000); ok(True, 'the shop page lists products')
         except Exception: ok(False, 'the shop page lists products')
         await pub.locator('.item', has_text='B7 Shirt').get_by_role('button', name='Add').click()
-        href = await pub.get_by_text('Send order on WhatsApp').get_attribute('href')
-        ok('B7%20Shirt' in href or 'B7 Shirt' in urllib.parse.unquote(href), 'the order goes to the shop\'s WhatsApp')
+        await ctx.route('https://wa.me/**', lambda r: r.fulfill(status=200, content_type='text/html', body='wa'))
+        await pub.get_by_label('Your name').fill('B7 Buyer'); await pub.get_by_label('Your mobile number').fill('9876500077')
+        async with ctx.expect_page() as pop:
+            await pub.get_by_role('button', name='Send order on WhatsApp').click()
+        w = await pop.value
+        try: await w.wait_for_url('https://wa.me/**', timeout=10000)
+        except Exception: pass
+        ok('B7 Shirt' in urllib.parse.unquote(w.url), 'the order goes to the shop\'s WhatsApp')
+        await w.close()
         await pub.goto(BASE + f'/book/{slug}')
         await pub.wait_for_selector('text=Book an appointment', timeout=12000)
         await pub.locator('.chips').nth(0).locator('button').nth(1).click()

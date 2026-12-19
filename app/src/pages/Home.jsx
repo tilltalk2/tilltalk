@@ -12,12 +12,19 @@ export default function Home() {
   const { store, role, can, stores } = useSession();
   const [d, setD] = useState(null);
   const [asks, setAsks] = useState(0);
+  const [web, setWeb] = useState({ n: 0 });
   const addons = useAddons();
   // Discount requests from cashiers, checked every 15 seconds
   useEffect(() => {
     if (!can('settings')) return;
     const look = () => supabase.from('discount_asks').select('id', { count: 'exact', head: true }).eq('store_id', store.id).eq('status', 'waiting')
       .gte('created_at', new Date(Date.now() - 6 * 36e5).toISOString()).then(({ count }) => setAsks(count || 0));
+    look(); const tm = setInterval(look, 15000); return () => clearInterval(tm);
+  }, [store.id]);
+  // New orders from the online shop page, checked every 15 seconds. They stay until someone taps "Got it".
+  useEffect(() => {
+    const look = () => supabase.from('web_orders').select('order_no,name,total,created_at', { count: 'exact' }).eq('store_id', store.id).eq('status', 'new').order('created_at').limit(1)
+      .then(({ data, count, error }) => { if (!error) setWeb({ n: count || 0, first: data?.[0] }); });
     look(); const tm = setInterval(look, 15000); return () => clearInterval(tm);
   }, [store.id]);
   // A shop that signed up through another shop's link: save who referred it
@@ -80,6 +87,12 @@ export default function Home() {
         {u ? <div className="kpi2" style={{ '--tc': C.violet }}><span className="ic">💬</span><b>{u.util_used + u.mkt_used}</b><span>messages this month</span></div>
           : <Link className="kpi2" to="/offers" style={{ '--tc': C.violet }}><span className="ic">🎯</span><b>Offers</b><span>bring customers back</span></Link>}
       </div>
+      {web.n > 0 && (
+        <Link className="card neworder" to="/online-orders" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <b>🛍️ {web.n} new online order{web.n === 1 ? '' : 's'}</b>
+          {web.first && <span className="small mut">#{web.first.order_no} from {web.first.name} · {inr(web.first.total)}. Tap to see and say "Got it".</span>}
+        </Link>
+      )}
       {(() => { const w = h.upi_wait || { count: 0 }; return w.count > 0 && w.first && (
         <Link className="card" to={`/bill/${w.first.id}`} style={{ textDecoration: 'none', color: 'inherit', borderColor: 'var(--warn)' }}>
           <b style={{ color: 'var(--warn)' }}>{w.count} UPI bill{w.count === 1 ? '' : 's'} waiting for payment confirmation</b>
@@ -106,6 +119,7 @@ export default function Home() {
             P.includes('tables') && { to: '/tables', icon: '🍽️', label: 'Tables', color: C.amber },
             P.includes('jobs') && { to: '/orders', icon: '🧵', label: tr('Orders'), color: C.violet, badge: d.due || null, warn: true },
             (P.includes('appointments') || store.settings?.booking_on) && { to: '/appointments', icon: '📅', label: 'Appointments', color: C.teal },
+            (addons.has('online') || web.n > 0) && { to: '/online-orders', icon: '🛍️', label: 'Online orders', color: C.pink, badge: web.n || null, warn: true },
             addons.has('delivery') && { to: '/deliveries', icon: '🛵', label: 'Home delivery', color: C.green },
             { to: '/quotes', icon: '📝', label: tr('Quotes'), color: C.blue },
             { to: '/vouchers', icon: '🎁', label: 'Gift vouchers', color: C.pink },

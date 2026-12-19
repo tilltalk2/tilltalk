@@ -26,6 +26,7 @@ export default function NewBill() {
   const quoteId = !editId && qs.get('quote') && qs.get('quote') !== 'new' ? qs.get('quote') : null;
   const [tabId, setTabId] = useState(!editId ? qs.get('tab') : null);
   const deliveryId = !editId ? qs.get('delivery') : null;
+  const webId = !editId ? qs.get('web') : null;
   const addons = useAddons();
   const [ws, setWs] = useState(false);          // wholesale prices on this bill
   const [serialFor, setSerialFor] = useState(null);   // product waiting for its serial number
@@ -104,6 +105,16 @@ export default function NewBill() {
       setPhone(data.customer_phone || ''); setName(data.customer_name || '');
     });
   }, [tabId]);
+
+  // Bill an order from the online shop page
+  useEffect(() => {
+    if (!webId) return;
+    supabase.from('web_orders').select('*').eq('id', webId).maybeSingle().then(({ data }) => {
+      if (!data) return;
+      setCart(data.items.map((i) => ({ pid: i.product_id || undefined, name: i.name, price: +i.price, qty: +i.qty, gst_rate: +(i.gst_rate ?? 5) })));
+      setPhone(data.phone); setName(data.name);
+    });
+  }, [webId]);
 
   // Bill a home delivery order
   useEffect(() => {
@@ -361,6 +372,7 @@ export default function NewBill() {
     }
     if (tabId) await supabase.from('tabs').delete().eq('id', tabId);
     if (deliveryId) await supabase.from('deliveries').update({ bill_id: bid }).eq('id', deliveryId);
+    if (webId) await supabase.rpc('web_order_set', { p_order: webId, p_status: 'billed', p_bill: bid });
     const ck = checkinId || checkins.find((x) => x.phone === p)?.id;
     if (ck) await supabase.from('checkins').update({ used_at: new Date().toISOString() }).eq('id', ck);
     toast(`Bill #${data[0].bill_no} saved`);

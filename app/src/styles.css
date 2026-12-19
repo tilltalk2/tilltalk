@@ -220,3 +220,12 @@ html.brandsite .tag.ok{background:#E8481F}
 .authlogo{line-height:0}
 .center>.authtop{position:fixed;top:0;left:0;right:0;padding:calc(12px + env(safe-area-inset-top)) 16px 0;max-width:1040px;margin:0 auto}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* Online shop orders */
+.neworder{border:2px solid var(--acc);background:color-mix(in srgb,var(--acc) 14%,var(--card));animation:orderPulse 2s ease-in-out infinite}
+@keyframes orderPulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--acc) 45%,transparent)}50%{box-shadow:0 0 0 8px transparent}}
+.weborder.fresh{border:2px solid var(--acc)}
+.woitems{margin:0;padding:0;list-style:none;display:grid;gap:4px}
+.woitems li{display:flex;justify-content:space-between;gap:10px;border-bottom:1px dashed var(--line);padding-bottom:4px}
+/* Keep outline buttons readable over a shop background picture */
+.btn.ghost,.wa{background:color-mix(in srgb,var(--card) 88%,transparent)}
+.wa:disabled{opacity:.5;cursor:default}

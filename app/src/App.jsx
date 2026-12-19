@@ -7,6 +7,7 @@ import { useSession } from './lib/session.jsx';
 import { Icon } from './lib/ui.jsx';
 import { supabase, mobileFromEmail } from './lib/supabase.js';
 import Login from './pages/Login.jsx';
+import WebOrders from './pages/WebOrders.jsx';
 import Landing from './pages/Landing.jsx';
 import { Privacy, Terms } from './pages/Legal.jsx';
 import Help, { SetupSheet } from './pages/Help.jsx';
@@ -211,6 +212,7 @@ export default function App() {
           <Route path="/reorder" element={<Reorder />} />
           <Route path="/products/import" element={s.can('settings') ? <ProductImport /> : <Navigate to="/" />} />
           <Route path="/deliveries" element={<Deliveries />} />
+          <Route path="/online-orders" element={<WebOrders />} />
           <Route path="/salary" element={s.role === 'owner' ? <Salary /> : <Navigate to="/" />} />
           <Route path="/warranty" element={<Warranty />} />
           <Route path="/help" element={<Help />} />
