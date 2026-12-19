@@ -221,7 +221,10 @@ export function NewPurchase() {
   }
   function onScan(c) {
     const p = products.find((x) => x.barcode === c);
-    if (p) { addP(p); toast(`Added ${p.name}`); } else toast(`No product has barcode ${c}.`);
+    if (!p) return { ok: false, text: `Not found: ${c}` };
+    const had = items.some((i) => i.pid === p.id);
+    addP(p);
+    return { ok: true, text: had ? `${p.name} is already in the list: change its quantity there` : `✓ ${p.name} added` };
   }
   const t = useMemo(() => items.reduce((a, i) => {
     const v = (+i.qty || 0) * (+i.cost || 0);

@@ -133,8 +133,10 @@ export default function NewBill() {
   const byCode = (c) => products.find((p) => p.barcode && p.barcode.trim() === c.trim());
   function onScan(c) {
     const p = byCode(c);
-    if (p) { add(p); toast(`Added ${p.name}`); }
-    else toast(`No product has barcode ${c}. Add it in Settings → Products.`);
+    if (!p) return { ok: false, text: `Not found: ${c}. Add this barcode to a product in Settings → Products.` };
+    const have = cart.find((i) => i.pid === p.id)?.qty || 0;   // shown count; add() itself is always up to date
+    add(p);
+    return { ok: true, text: `✓ ${p.name} · ${inr(p.price)}${have ? ` (now ${have + 1})` : ''}` };
   }
   const fl = find.trim().toLowerCase();
   const shown = !fl ? products : products.filter((p) => p.name.toLowerCase().includes(fl) || (p.barcode || '').includes(fl));
@@ -201,7 +203,13 @@ export default function NewBill() {
   return (
     <>
       {gold && <GoldItem store={store} onAdd={(it) => setCart((c) => [...c, it])} onClose={() => setGold(false)} />}
-      {scan && <Scanner keepOpen title="Scan items" onCode={onScan} onClose={() => setScan(false)} />}
+      {scan && <Scanner keepOpen title="Scan items" onCode={onScan} onClose={() => setScan(false)}
+        doneText={cart.length ? `Done · ${cart.reduce((a, i) => a + i.qty, 0)} items · ${inr(t.total)}` : 'Done scanning'}
+        info={cart.length > 0 && <div className="list" style={{ maxHeight: 180, overflowY: 'auto' }}>
+          {cart.slice().reverse().slice(0, 6).map((i) => <div className="item" key={i.pid || i.name} style={{ cursor: 'default', padding: '6px 0' }}>
+            <div className="grow small">{i.name}</div><span className="small">× {i.qty}</span><b className="small">{inr(i.price * i.qty)}</b>
+          </div>)}
+        </div>} />}
       <h2>{editId ? 'Edit bill' : job ? `Bill order #${job.job_no}` : quoteMode ? 'New quote' : quote ? `Bill quote #${quote.quote_no}` : 'New bill'}</h2>
       {quoteMode && <p className="note">A quote doesn't count as a sale. Send it to the customer, and turn it into a bill when they buy.</p>}
       {job && +job.advance > 0 && <p className="note">Advance of {inr(job.advance)} already paid, so collect {inr(Math.max(0, t.total - job.advance))} now.</p>}

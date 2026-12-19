@@ -19,11 +19,15 @@ async function makeDetector() {
 }
 
 // Full-screen camera that calls onCode(text) for each barcode it reads.
-// With `keepOpen`, it stays open for the next item (one beep per new code).
-export default function Scanner({ onCode, onClose, keepOpen = false, title = 'Scan a barcode' }) {
+// With `keepOpen`, it stays open so items can be scanned one after another;
+// the same item counts again once it has left the frame and comes back. onCode may
+// return { ok, text } to show what happened (a low beep when not found).
+// `info` is shown under the camera (e.g. the bill so far), `doneText` on the button.
+export default function Scanner({ onCode, onClose, keepOpen = false, title = 'Scan a barcode', info = null, doneText = '' }) {
   const video = useRef(null);
   const [err, setErr] = useState('');
-  const [last, setLast] = useState('');
+  const [last, setLast] = useState(null);
+  const cb = useRef(onCode); cb.current = onCode;
 
   useEffect(() => {
     let stream, stop = false, det, timer, prev = '', prevAt = 0;
@@ -45,11 +49,15 @@ export default function Scanner({ onCode, onClose, keepOpen = false, title = 'Sc
             const codes = await det.detect(video.current);
             const c = codes[0]?.rawValue?.trim();
             const now = Date.now();
-            if (c && (c !== prev || now - prevAt > 2500)) {
+            // Count a code once while it stays in view; the same item counts again
+            // only after it has left the frame (no code seen for 0.6 s).
+            if (!c && prev && now - prevAt > 600) prev = '';
+            if (c && c === prev) prevAt = now;
+            if (c && c !== prev) {
               prev = c; prevAt = now;
-              beep(); navigator.vibrate?.(60);
-              setLast(c);
-              onCode(c);
+              const r = cb.current(c) || { ok: true, text: `Read: ${c}` };
+              beep(r.ok ? 1450 : 380); navigator.vibrate?.(r.ok ? 60 : [60, 80, 60]);
+              setLast({ ...r, at: now });
               if (!keepOpen) { onClose(); return; }
             }
           }
@@ -71,18 +79,21 @@ export default function Scanner({ onCode, onClose, keepOpen = false, title = 'Sc
             <div style={{ position: 'absolute', left: '10%', right: '10%', top: '42%', height: 2, background: 'var(--acc)', boxShadow: '0 0 12px var(--acc)' }} />
           </div>
         )}
-        <p className="small mut" style={{ margin: 0 }}>{last ? `Read: ${last}` : 'Hold the barcode inside the frame.'}</p>
-        <button type="button" className="btn" onClick={onClose}>{keepOpen ? 'Done scanning' : 'Cancel'}</button>
+        <p className="small" role="status" style={{ margin: 0, fontWeight: 600, color: !last ? 'var(--mut)' : last.ok ? 'var(--good)' : 'var(--warn)' }}>
+          {last ? last.text : keepOpen ? 'Scan items one after another. Hold each barcode inside the frame.' : 'Hold the barcode inside the frame.'}
+        </p>
+        {info}
+        <button type="button" className="btn" onClick={onClose}>{keepOpen ? (doneText || 'Done scanning') : 'Cancel'}</button>
       </div>
     </div>
   );
 }
 
-function beep() {
+function beep(freq = 1450) {
   try {
     const a = new (window.AudioContext || window.webkitAudioContext)();
     const o = a.createOscillator(); const g = a.createGain();
-    o.frequency.value = 1450; g.gain.value = 0.08; o.connect(g); g.connect(a.destination);
+    o.frequency.value = freq; g.gain.value = 0.08; o.connect(g); g.connect(a.destination);
     o.start(); o.stop(a.currentTime + 0.09); setTimeout(() => a.close(), 300);
   } catch { /* no sound */ }
 }
