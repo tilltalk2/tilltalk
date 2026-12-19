@@ -229,3 +229,9 @@ html.brandsite .tag.ok{background:#E8481F}
 /* Keep outline buttons readable over a shop background picture */
 .btn.ghost,.wa{background:color-mix(in srgb,var(--card) 88%,transparent)}
 .wa:disabled{opacity:.5;cursor:default}
+/* Free plan limits */
+.freebar{border:2px solid var(--warn);background:color-mix(in srgb,var(--warn) 10%,var(--card))}
+.freebar.over{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,var(--card))}
+.freemeters{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.meter{display:grid;gap:4px}.meter .bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;display:block}
+.meter .bar span{display:block;height:100%;background:var(--warn);border-radius:99px}

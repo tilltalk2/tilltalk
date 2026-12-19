@@ -1,3 +1,4 @@
+import { FreeBanner, refreshFree } from '../lib/freeplan.jsx';
 import { t as tr } from '../lib/i18n.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -376,6 +377,7 @@ export default function NewBill() {
     const ck = checkinId || checkins.find((x) => x.phone === p)?.id;
     if (ck) await supabase.from('checkins').update({ used_at: new Date().toISOString() }).eq('id', ck);
     toast(`Bill #${data[0].bill_no} saved`);
+    refreshFree(store.id);
     const qr = store.upi_id && ((mode === 'UPI' && t.due > 0) || (mode === 'Split' && sp.UPI > 0));
     nav(`/bill/${bid}${qr ? '?qr=1' : ''}`, { replace: true });
   }
@@ -398,6 +400,7 @@ export default function NewBill() {
           </div>)}
         </div>} />}
       <h2>{title}</h2>
+      {!editId && !quoteMode && <FreeBanner storeId={store.id} compact />}
       {!editId && !quoteMode && held.filter((h) => h.id !== tabId).length > 0 && (
         <div className="chips" aria-label="Bills on hold">
           <span className="small mut" style={{ alignSelf: 'center' }}>On hold:</span>

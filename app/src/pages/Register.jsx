@@ -81,7 +81,7 @@ export default function Register({ finishing }) {
         {finishing
           ? <button type="button" className="btn ghost" onClick={logOut}>Log out</button>
           : <Link className="btn ghost" to="/">I already have a login</Link>}
-        <p className="small mut" style={{ margin: 0 }}>TillTalk approves each new store, usually within one working day. You start on a free trial, and we'll check the plan with you before any charge.</p>
+        <p className="small mut" style={{ margin: 0 }}>TillTalk approves each new store, usually within one working day. You then get 7 days free to try it (the Free plan includes 25 bills and 10 WhatsApp messages), and we'll check the plan with you before any charge.</p>
       </form>
     </div>
   );

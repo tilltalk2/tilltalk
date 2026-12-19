@@ -1,3 +1,4 @@
+import { FreeBanner } from '../lib/freeplan.jsx';
 import { t as tr, getLang } from '../lib/i18n.js';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -67,6 +68,8 @@ export default function Home() {
 
   return (
     <>
+      <FreeBanner storeId={store.id} />
+      {can('settings') && <MsgLow u={u} />}
       <div className="hero3">
         <span className="small mut">{getLang() === 'en' ? 'Today' : tr('Today')} · {today.n} {getLang() === 'en' ? `bill${today.n === 1 ? '' : 's'}` : tr('bills')}</span>
         <span className="big">{inr(today.total)}</span>
@@ -237,5 +240,29 @@ function SetupList({ store, billed }) {
       {items.filter((x) => !x[1]).map(([t, , to]) => <Link key={t} to={to} className="small" style={{ fontWeight: 600 }}>→ {t}</Link>)}
       <Link to="/help" className="small mut">How-to guides</Link>
     </div>
+  );
+}
+
+// Owner and managers: WhatsApp messages in this month's plan running low (75%), almost used up (90%), used up.
+function MsgLow({ u }) {
+  if (!u) return null;
+  const rows = [['Bill and reminder messages', u.util_used, u.util_included, u.extra_util], ['Offer messages', u.mkt_used, u.mkt_included, u.extra_mkt]]
+    .filter(([, used, inc]) => inc > 0 && used >= Math.ceil(inc * 0.75));
+  if (!rows.length) return null;
+  const full = rows.some(([, used, inc]) => used >= inc);
+  return (
+    <Link to="/settings/plan" className={'card freebar' + (full ? ' over' : '')} style={{ textDecoration: 'none', color: 'inherit' }}>
+      <b>{full ? 'WhatsApp messages used up' : 'WhatsApp messages running low'}</b>
+      <div className="freemeters">
+        {rows.map(([label, used, inc, extra]) => (
+          <div className="meter" key={label}>
+            <span className="small">{label}: <b>{Math.max(0, inc - used)}</b> of {inc} left</span>
+            <span className="bar"><span style={{ width: `${Math.max(0, Math.min(100, ((inc - used) / inc) * 100))}%` }} /></span>
+            {used >= inc && <span className="small mut">{+extra > 0 ? `Extra ones cost ₹${+extra} each this month.` : 'More can go out next month.'}</span>}
+          </div>
+        ))}
+      </div>
+      <span className="small mut">Messages reset on the 1st. Move to a bigger plan for more.</span>
+    </Link>
   );
 }

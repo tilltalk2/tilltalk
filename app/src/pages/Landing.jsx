@@ -20,12 +20,12 @@ export default function Landing() {
   const t = siteText();
   const [plans, setPlans] = useState([]);
   const [addons, setAddons] = useState([]);
-  const [site, setSite] = useState({ whatsapp: null, stories: [] });
+  const [site, setSite] = useState({ whatsapp: null, stories: [], free_days: 7 });
   useEffect(() => {
     document.title = 'TillTalk: billing that brings your customers back';
     supabase.from('plans').select('*').eq('active', true).order('sort').then(({ data }) => setPlans(data || []));
     supabase.from('addons').select('*').order('sort').then(({ data }) => setAddons((data || []).filter((a) => +a.price > 0)));
-    supabase.rpc('site_info').then(({ data, error }) => error ? setSite({ whatsapp: DEFAULT_WA, stories: [] }) : data && setSite({ whatsapp: data.whatsapp, stories: Array.isArray(data.stories) ? data.stories.filter((s) => s && s.quote && !s.hidden) : [] }));
+    supabase.rpc('site_info').then(({ data, error }) => error ? setSite({ whatsapp: DEFAULT_WA, stories: [], free_days: 7 }) : data && setSite({ free_days: data.free_days || 7, whatsapp: data.whatsapp, stories: Array.isArray(data.stories) ? data.stories.filter((s) => s && s.quote && !s.hidden) : [] }));
     return () => { document.title = 'TillTalk'; };
   }, []);
   const inc = (id) => plans.filter((p) => (p.addons || []).includes(id)).map((p) => p.name);
@@ -120,8 +120,10 @@ export default function Landing() {
               <b style={{ fontSize: 30 }}>{inr(+p.price || 0)}<span className="small mut"> {t('p_month')}</span></b>
               {+p.price > 0 && <span className="small" style={{ color: 'var(--good)' }}>{t('p_year', inr(p.price * 10))}</span>}
               <ul className="ticks">
+                {!+p.price && <li><b>{t('p_freedays', site.free_days)}</b></li>}
                 <li>{p.max_customers ? t('p_cust', p.max_customers.toLocaleString('en-IN')) : t('p_custu')}</li>
-                <li>{p.max_bills ? t('p_bills', p.max_bills) : t('p_billsu')}</li>
+                <li>{!+p.price && p.max_bills ? t('p_billst', p.max_bills) : p.max_bills ? t('p_bills', p.max_bills) : t('p_billsu')}</li>
+                {!+p.price && <li>{t('p_wa', (p.util_msgs || 0) + (p.mkt_msgs || 0))}</li>}
                 <li>{p.max_staff ? t('p_staff', p.max_staff) : t('p_owner')}</li>
                 {p.auto_reminders && <li>{t('p_rem')}</li>}
                 {p.offers && <li>{t('p_off')}</li>}

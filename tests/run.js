@@ -660,6 +660,48 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   for (let i = 0; i < 10; i++) await anon(`select * from public.place_web_order($1,'Spam','9000000001',$2::jsonb)`, [slug, JSON.stringify([{ id: p0.id, qty: 1 }])]).catch(() => {});
   ok(await anonFails(`select * from public.place_web_order($1,'Spam','9000000001',$2::jsonb)`, [slug, JSON.stringify([{ id: p0.id, qty: 1 }])]), 'one number can\'t flood the shop with orders');
   }
+  {
+  console.log('\nFree period');
+  const st = (await as(null, 'select free_until, status, plan_id from stores where id=$1', [A]))[0];
+  ok(st.free_until !== null, 'approved shops get a free period end date');
+  ok(await fails('ravi', `update stores set free_until = current_date + 999 where id=$1`, [A]), 'a shop can\'t extend its own free period');
+  await as(null, `update stores set plan_id='free', status='active', free_until = current_date - 1 where id=$1`, [A]);
+  ok((await as('ravi', 'select public.free_ended($1) e', [A]))[0].e === true, 'a free shop past its end date is marked as ended');
+  ok(await fails('suresh', `select * from public.create_bill($1, '[{"name":"After free","price":50,"qty":1,"gst_rate":5}]'::jsonb, 0, 'Cash', '', '')`, [A]), 'no new bills after the free period');
+  ok((await as('ravi', 'select count(*)::int n from bills where store_id=$1', [A]))[0].n > 0, 'old bills are still there to see');
+  await as('admin', `select public.admin_set_free_until($1, current_date + 7)`, [A]);
+  ok((await as('ravi', 'select public.free_ended($1) e', [A]))[0].e === false, 'the admin can extend the free period');
+  await as(null, `update stores set free_until = current_date - 5 where id=$1`, [A]);
+  await as('admin', `select public.admin_set_plan($1, 'growth', 'active')`, [A]);
+  ok((await as('ravi', 'select public.free_ended($1) e', [A]))[0].e === false, 'a paying shop is never blocked');
+  await as('admin', 'select public.admin_set_free_days(14)');
+  ok((await as(null, 'select public.free_days() d'))[0].d === 14, 'the admin can set the free days for new shops');
+  ok(await fails('ravi', 'select public.admin_set_free_days(365)'), 'shops can\'t change the free days');
+  await as(null, `update stores set free_until = current_date + 30 where id=$1`, [A]);
+  ok((await as(null, `select max_bills, util_msgs, mkt_msgs from plans where id='free'`))[0].max_bills === 25, 'Free plan: 25 bills and 10 WhatsApp messages');
+  // Free plan limits on a fresh shop (B)
+  await as(null, `update plans set max_bills=25, util_msgs=10, mkt_msgs=0, max_customers=0 where id='free'`);
+  await as(null, `update stores set plan_id='free', status='active', free_until = current_date + 7 where id=$1`, [B]);
+  const fs0 = (await as('anita', 'select public.free_status($1) f', [B]))[0].f;
+  ok(fs0.limited && fs0.free_plan && fs0.days_left === 7 && fs0.wa_max === 10, 'the shop sees days, bills and messages left');
+  for (let i = fs0.wa_used; i < 10; i++) await as('anita', 'select public.use_free_wa($1)', [B]);
+  ok(await fails('anita', 'select public.use_free_wa($1)', [B], 'WhatsApp messages in the Free plan'), 'the 11th WhatsApp message is refused');
+  ok(await fails('anita', `update stores set free_wa_used = 0 where id=$1`, [B]), 'a shop can\'t reset its own message count');
+  const have = (await as(null, 'select count(*)::int n from bills where store_id=$1', [B]))[0].n;
+  for (let i = have; i < 25; i++) await as(null, `insert into bills(store_id, bill_no, subtotal, total, payment_mode) values ($1, 90000+${'$'}2, 1, 1, 'Cash')`, [B, i]);
+  ok(await fails('anita', `select * from public.create_bill($1, '[{"name":"26th","price":10,"qty":1,"gst_rate":5}]'::jsonb, 0, 'Cash', '', '')`, [B]), 'the 26th bill on the Free plan is refused');
+  const fa = (await as(null, `select text from alerts where store_id=$1 order by created_at`, [B])).map((r) => r.text).join(' | ');
+  ok(/3 WhatsApp messages left/.test(fa) && /1 WhatsApp message left/.test(fa) && /All 10 free WhatsApp messages/.test(fa), 'owner is warned at 3, 1 and 0 free messages left');
+  ok(/only 5 bills left/.test(fa) && /only 1 bill left/.test(fa) && /All 25 bills in the Free plan/.test(fa), 'owner is warned at 5, 1 and 0 free bills left');
+  await as('admin', `select public.admin_set_plan($1, 'starter', 'active')`, [B]);
+  await as(null, `update plans set util_msgs=20 where id='starter'`);
+  await as(null, 'delete from alerts where store_id=$1', [B]);
+  for (let i = 0; i < 20; i++) await as(null, `insert into messages(store_id, kind, category, channel, status) values ($1,'bill','util','api','sent')`, [B]);
+  const ua = (await as(null, `select text from alerts where store_id=$1 order by created_at`, [B])).map((r) => r.text);
+  ok(ua.length === 3 && /running low: 15 of 20/.test(ua[0]) && /almost used up: 18 of 20/.test(ua[1]) && /All 20 bill and reminder messages/.test(ua[2]), 'paid plans warn at 75%, 90% and 100% of messages');
+  ok((await as('anita', 'select public.free_status($1) f', [B]))[0].f.limited === false, 'after paying, no free limits');
+  ok((await as('anita', 'select public.use_free_wa($1) n', [B]))[0].n === null, 'paid shops aren\'t counted');
+  }
   await as(null, 'delete from stores where id=$1', [A]);
   ok((await as(null, 'select count(*)::int n from stock_moves')).length === 1, 'deleting a whole store still works');
 

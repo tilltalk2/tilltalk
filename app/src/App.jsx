@@ -1,3 +1,4 @@
+import { installWaGate } from './lib/freeplan.jsx';
 import { AppIcon, AuthTop } from './lib/brand.jsx';
 import { ThemeButton } from './lib/lookui.jsx';
 import { logOut } from './lib/session.jsx';
@@ -144,6 +145,7 @@ export default function App() {
       </Routes>
     );
   }
+  if (s.store) installWaGate();
   if (location.pathname.startsWith('/print/')) {
     return (
       <Routes>

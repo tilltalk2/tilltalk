@@ -1,3 +1,4 @@
+import { waAllowed } from '../lib/freeplan.jsx';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase, friendly } from '../lib/supabase.js';
@@ -12,6 +13,7 @@ const when = (t) => {
 };
 // Opens the WhatsApp tab straight away (so the phone doesn't block it), then fills it in once the order is saved.
 async function thenWhatsApp(work, url) {
+  if (!waAllowed()) { await work(); return; }
   const w = window.open('', '_blank');
   const ok = await work();
   if (!w) return;

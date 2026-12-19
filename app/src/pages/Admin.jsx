@@ -46,6 +46,11 @@ export default function Admin() {
     const { error } = await supabase.rpc('admin_set_plan', { p_store: id, p_plan: plan, p_status: status });
     if (error) toast(friendly(error)); else { toast('Saved'); load(); }
   }
+  async function extend(x) {
+    const base = new Date(Math.max(Date.now(), new Date(x.free_until + 'T12:00:00').getTime()) + 7 * 864e5);
+    const { error } = await supabase.rpc('admin_set_free_until', { p_store: x.id, p_until: base.toISOString().slice(0, 10) });
+    if (error) toast(friendly(error)); else { toast('Free period extended by 7 days'); load(); }
+  }
   async function decline(id) {
     const { error } = await supabase.from('stores').update({ requested_plan_id: null }).eq('id', id);
     if (error) toast(friendly(error)); else { toast('Request declined'); load(); }
@@ -135,7 +140,7 @@ export default function Admin() {
       {sec === 'requests' && !reqs.length && <p className="empty">No plan change requests.</p>}
       {sec === 'payments' && <Payments stores={stores} plans={plans} onDone={load} />}
       {sec === 'addons' && <AddonPrices plans={plans} onSaved={load} />}
-      {sec === 'plans' && <Plans plans={plans} onSaved={load} />}
+      {sec === 'plans' && <><FreeDays /><Plans plans={plans} onSaved={load} /></>}
       {sec === 'website' && <Website />}
       {sec === 'stores' && <>
     <section style={{ display: 'grid', gap: 8 }}>
@@ -150,7 +155,7 @@ export default function Admin() {
             const u = usage[x.id];
             return (
               <tr key={x.id}>
-                <td data-l="Store"><b>{x.name}</b><div className="small mut">{x.owner_name} · {x.type}{x.city ? ' · ' + x.city : ''} · {x.phone}<br />since {dstr(x.created_at)}{x.gstin ? ' · GSTIN ' + x.gstin : ''}{x.paid_until ? ` · paid until ${dstr(x.paid_until)}` : ''}<br />Code {x.ref_code}{x.referred_by ? ` · referred by ${stores.find((y) => y.id === x.referred_by)?.name || 'a shop'}` : ''}{stores.filter((y) => y.referred_by === x.id).length ? ` · referred ${stores.filter((y) => y.referred_by === x.id).length}` : ''}</div><button className="chip" style={{ marginTop: 6 }} onClick={() => resetOwner(x)}>Reset owner password</button> <button className="chip" style={{ marginTop: 6 }} onClick={() => setAdd(x)}>Add-ons{+x.addon_discount_pct ? ` (${+x.addon_discount_pct}% off)` : ''}</button></td>
+                <td data-l="Store"><b>{x.name}</b><div className="small mut">{x.owner_name} · {x.type}{x.city ? ' · ' + x.city : ''} · {x.phone}<br />since {dstr(x.created_at)}{x.gstin ? ' · GSTIN ' + x.gstin : ''}{x.paid_until ? ` · paid until ${dstr(x.paid_until)}` : ''}{x.free_until && (x.status === 'trial' || !+(plans.find((p) => p.id === x.plan_id)?.price)) ? ` · free until ${dstr(x.free_until)}${new Date(x.free_until + 'T23:59:59') < new Date() ? ' (ended)' : ''}` : ''}<br />Code {x.ref_code}{x.referred_by ? ` · referred by ${stores.find((y) => y.id === x.referred_by)?.name || 'a shop'}` : ''}{stores.filter((y) => y.referred_by === x.id).length ? ` · referred ${stores.filter((y) => y.referred_by === x.id).length}` : ''}</div><button className="chip" style={{ marginTop: 6 }} onClick={() => resetOwner(x)}>Reset owner password</button> {x.free_until && (x.status === 'trial' || !+(plans.find((p) => p.id === x.plan_id)?.price)) && <button className="chip" style={{ marginTop: 6 }} onClick={() => extend(x)}>+7 free days</button>} <button className="chip" style={{ marginTop: 6 }} onClick={() => setAdd(x)}>Add-ons{+x.addon_discount_pct ? ` (${+x.addon_discount_pct}% off)` : ''}</button></td>
                 <td data-l="Plan"><select value={x.plan_id} onChange={(e) => setPlan(x.id, e.target.value, null)} aria-label={`Plan for ${x.name}`}>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></td>
                 <td data-l="Status">
                   <select value={x.status} onChange={(e) => setPlan(x.id, null, e.target.value)} aria-label={`Status for ${x.name}`}>{['pending', 'trial', 'active', 'suspended'].map((t) => <option key={t} value={t}>{t === 'pending' ? 'waiting' : t}</option>)}</select>
@@ -440,4 +445,25 @@ function Website() {
       </form>
     </section>
   </>;
+}
+
+// How long new shops can use the Free plan (and free trials) before they must pay.
+function FreeDays() {
+  const [d, setD] = useState('');
+  useEffect(() => { supabase.rpc('site_info').then(({ data }) => setD(String(data?.free_days || 7))); }, []);
+  async function save(e) {
+    e.preventDefault();
+    const { error } = await supabase.rpc('admin_set_free_days', { p_days: +d });
+    toast(error ? (/function|schema cache/.test(error.message) ? 'Run database script 17 in Supabase first.' : friendly(error)) : 'Saved');
+  }
+  return (
+    <section className="card">
+      <h3>Free period</h3>
+      <span className="small mut">How many days a new shop can use the Free plan, or a free trial of a paid plan, after you approve it. Change the Free plan's bills and WhatsApp messages in its plan below. You can give one shop more days from Stores.</span>
+      <form className="row" style={{ alignItems: 'end' }} onSubmit={save}>
+        <label>Free days<input type="number" min="1" max="365" value={d} onChange={(e) => setD(e.target.value)} /></label>
+        <button className="btn fixed">Save</button>
+      </form>
+    </section>
+  );
 }
