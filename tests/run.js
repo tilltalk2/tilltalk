@@ -265,10 +265,10 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   ok((await as('ravi', `select name from customers where store_id=$1 and phone='9811111111'`, [A]))[0].name === 'Kiran', 'import doesn\'t overwrite a name the store already has');
   ok(await fails('suresh', `select public.import_customers($1,'[]'::jsonb)`, [A]), 'cashiers can\'t import');
   await as('admin', `update plans set max_customers = $1 where id='pro'`, [before + 3]);
-  const lim = (await as('ravi', 'select public.import_customers($1,$2::jsonb) r', [A, JSON.stringify([{ phone: '9700000001' }, { phone: '9700000002' }])]))[0].r;
+  const lim = (await as('ravi', 'select public.import_customers($1,$2::jsonb) r', [A, JSON.stringify([{ phone: '9650000001' }, { phone: '9650000002' }])]))[0].r;
   ok(lim.added === 1 && lim.over_limit === 1, 'import stops at the plan\'s customer limit');
   await as('admin', `update plans set max_customers = 0 where id='pro'`);
-  ok(await fails('anita', `select public.import_customers($1,$2::jsonb)`, [A, '[{"phone":"9700000009"}]']), 'another store can\'t import into this one');
+  ok(await fails('anita', `select public.import_customers($1,$2::jsonb)`, [A, '[{"phone":"9650000009"}]']), 'another store can\'t import into this one');
 
   console.log('\nLoyalty points and referrals');
   await as('ravi', `update stores set settings = settings || '{"loyalty":{"on":true,"earn_per":100,"point_value":1,"min_redeem":50},"referral":{"on":true,"new_discount":100,"referrer_points":200},"alert_discount_pct":10}'::jsonb where id=$1`, [A]);
@@ -384,6 +384,127 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   const pi = (await as(null, 'select public.pay_info($1,$2) r', [cb2.bill_id, tok]))[0].r;
   ok(pi && +pi.amount === 500 && pi.state === 'due' && pi.upi === 'ravi.new@okicici', 'pay page gets the shop, UPI ID and amount with the bill\'s secret');
   ok((await as(null, 'select public.pay_info($1,$2) r', [cb2.bill_id, 'f'.repeat(32)]))[0].r === null, 'a wrong secret shows nothing');
+
+  {
+  console.log('\nBatch 7: counter, owner and growth');
+  const anon = async (q, params = []) => { await db.exec('set role anon;'); try { return (await db.query(q, params)).rows; } finally { await db.exec('reset role;'); } };
+  const L = (price, qty = 1, extra = {}) => JSON.stringify([{ name: 'Item', price, qty, gst_rate: 5, ...extra }]);
+  // split payment
+  const sp = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Split',null,null,null,null,null,0,null,null,'{"Cash":200,"UPI":300}'::jsonb)`, [A, L(500)]))[0];
+  ok(!!sp.bill_id, 'a bill can be paid partly in cash and partly by UPI');
+  ok(await fails('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Split',null,null,null,null,null,0,null,null,'{"Cash":100,"UPI":300}'::jsonb)`, [A, L(500)], 'add up'), 'split parts must add up to the bill');
+  await as('suresh', 'select public.confirm_upi($1)', [sp.bill_id]);
+  ok(!!(await as('ravi', 'select upi_confirmed_at from bills where id=$1', [sp.bill_id]))[0].upi_confirmed_at, 'the UPI part of a split bill can be confirmed');
+  // wallet
+  const wc = (await as('suresh', `insert into customers(store_id,name,phone) values ($1,'Wallet Wala','9640000001') returning id`, [A]))[0].id;
+  ok(await fails('suresh', `update customers set wallet=99999 where id=$1`, [wc]), 'staff can\'t type a wallet balance');
+  ok(+(await as('suresh', `select public.wallet_add($1,$2,500,'Cash','advance') v`, [A, wc]))[0].v === 500, 'money can be added to a customer\'s wallet');
+  const wb = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash','9640000001',null,null,null,null,0,null,null,null,200)`, [A, L(450)]))[0];
+  const wbr = (await as('ravi', 'select advance, wallet_used from bills where id=$1', [wb.bill_id]))[0];
+  ok(+wbr.wallet_used === 200 && +wbr.advance === 200, 'a bill can be paid partly from the wallet');
+  ok(+(await as('ravi', 'select wallet from customers where id=$1', [wc]))[0].wallet === 300, 'the wallet goes down by what was used');
+  ok(await fails('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash','9640000001',null,null,null,null,0,null,null,null,400)`, [A, L(450)], 'only'), 'can\'t use more than the wallet has');
+  await as('meena', 'select public.cancel_bill($1)', [wb.bill_id]);
+  ok(+(await as('ravi', 'select wallet from customers where id=$1', [wc]))[0].wallet === 500, 'cancelling the bill puts the wallet money back');
+  ok(await fails('suresh', `select public.wallet_refund($1,$2,100,'Cash')`, [A, wc]), 'a cashier can\'t give wallet money back');
+  // gift vouchers
+  const vcode = (await as('suresh', `select public.sell_voucher($1,1000,'UPI','Ravi K','9640000002','Priya') c`, [A]))[0].c;
+  ok(/^GV[0-9A-F]{8}$/.test(vcode), `a gift voucher can be sold (${vcode})`);
+  ok(await fails('suresh', `select public.sell_voucher($1,1000,'Free')`, [A]), 'a cashier can\'t give free vouchers');
+  const vb = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash',null,null,null,null,null,0,null,null,null,0,$3,300)`, [A, L(500), vcode]))[0];
+  ok(+(await as('suresh', 'select public.check_voucher($1,$2) v', [A, vcode]))[0].v.balance === 700, 'using a voucher lowers its balance');
+  ok(await fails('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash',null,null,null,null,null,0,null,null,null,0,$3,800)`, [A, L(900), vcode]), 'can\'t use more than the voucher has');
+  await as('meena', 'select public.cancel_bill($1)', [vb.bill_id]);
+  ok(+(await as('suresh', 'select public.check_voucher($1,$2) v', [A, vcode]))[0].v.balance === 1000, 'cancelling puts the voucher balance back');
+  // credit limit
+  ok(await fails('meena', `update stores set settings = settings || '{"credit_limit":1000}'::jsonb where id=$1`, [A]), 'a manager can\'t change the credit limit');
+  await as('ravi', `update stores set settings = settings || '{"credit_limit":1000}'::jsonb where id=$1`, [A]);
+  await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Credit','9640000003')`, [A, L(800)]);
+  ok(await fails('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Credit','9640000003')`, [A, L(500)], 'Credit limit'), 'credit over the limit is stopped for a cashier');
+  await as('meena', `select * from public.create_bill($1,$2::jsonb,0,'Credit','9640000003')`, [A, L(500)]);
+  ok((await as('ravi', `select count(*)::int n from alerts where store_id=$1 and text like '%over the limit%'`, [A]))[0].n === 1, 'a manager can go over the limit, and the owner is told');
+  // discount approval
+  await as('ravi', `update stores set settings = settings || '{"staff_max_disc_pct":10}'::jsonb where id=$1`, [A]);
+  ok(await fails('suresh', `select * from public.create_bill($1,$2::jsonb,200)`, [A, L(1000)], 'owner'), 'a big discount by a cashier needs the owner\'s yes');
+  const ask = (await as('suresh', `select public.ask_discount($1,200,1000,'old customer') id`, [A]))[0].id;
+  ok(await fails('suresh', `select * from public.create_bill($1,$2::jsonb,200,'Cash',null,null,null,null,null,0,null,null,null,0,null,0,$3)`, [A, L(1000), ask]), 'a request waiting for an answer doesn\'t count');
+  ok(await fails('suresh', 'select public.decide_discount($1,true)', [ask]), 'a cashier can\'t approve their own request');
+  await as('ravi', 'select public.decide_discount($1,true)', [ask]);
+  const ab = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,200,'Cash',null,null,null,null,null,0,null,null,null,0,null,0,$3)`, [A, L(1000), ask]))[0];
+  ok(!!ab.bill_id, 'after the owner says yes the discount goes through');
+  ok(await fails('suresh', `select * from public.create_bill($1,$2::jsonb,200,'Cash',null,null,null,null,null,0,null,null,null,0,null,0,$3)`, [A, L(1000), ask]), 'an approval can be used only once');
+  ok(!!(await as('suresh', `select * from public.create_bill($1,$2::jsonb,50)`, [A, L(1000)]))[0].bill_id, 'small discounts don\'t need approval');
+  // returns
+  const rp = (await as('meena', `insert into products(store_id,name,price,gst_rate,stock) values ($1,'Shirt',1000,5,10) returning id`, [A]))[0].id;
+  const rb = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash','9640000004')`, [A, JSON.stringify([{ name: 'Shirt', price: 1000, qty: 3, gst_rate: 5, product_id: rp }])]))[0];
+  const ri = (await as('suresh', 'select id from bill_items where bill_id=$1', [rb.bill_id]))[0].id;
+  const r1 = (await as('suresh', `select * from public.create_return($1,$2::jsonb,'Cash','size')`, [rb.bill_id, JSON.stringify([{ item: ri, qty: 1 }])]))[0];
+  ok(r1.return_no === 1 && +r1.amount === 1000, 'goods can be returned with money back (credit note #1)');
+  ok(+(await as('ravi', 'select stock from products where id=$1', [rp]))[0].stock === 8, 'returned goods go back into stock');
+  ok(await fails('suresh', `select * from public.create_return($1,$2::jsonb,'Cash')`, [rb.bill_id, JSON.stringify([{ item: ri, qty: 3 }])], 'Only'), 'can\'t return more than was sold');
+  ok(await fails('meena', 'select public.cancel_bill($1)', [rb.bill_id]), 'a bill with returns can\'t be cancelled');
+  ok(await fails('meena', `select public.edit_bill($1,$2::jsonb,0,'Cash')`, [rb.bill_id, L(10)]), 'a bill with returns can\'t be edited');
+  await as('suresh', `select * from public.create_return($1,$2::jsonb,'Wallet')`, [rb.bill_id, JSON.stringify([{ item: ri, qty: 1 }])]);
+  ok(+(await as('ravi', `select wallet from customers where store_id=$1 and phone='9640000004'`, [A]))[0].wallet === 1000, 'a return can be kept as store credit in the wallet');
+  const db1 = (await as('meena', `select * from public.create_bill($1,$2::jsonb,0,'Credit','9640000005')`, [A, JSON.stringify([{ name: 'Shirt', price: 1000, qty: 2, gst_rate: 5, product_id: rp }])]))[0];
+  const di = (await as('suresh', 'select id from bill_items where bill_id=$1', [db1.bill_id]))[0].id;
+  await as('suresh', `select * from public.create_return($1,$2::jsonb,'Dues')`, [db1.bill_id, JSON.stringify([{ item: di, qty: 1 }])]);
+  ok(+(await as('ravi', `select credit_due from customer_stats s join customers c on c.id=s.customer_id where c.store_id=$1 and c.phone='9640000005'`, [A]))[0].credit_due === 1000, 'a return on an unpaid credit bill lowers what they owe');
+  const today7 = (await as('ravi', 'select public.store_today($1) d', [A]))[0].d;
+  const cs7 = (await as('ravi', 'select * from public.cash_summary($1,$2)', [A, today7]))[0];
+  ok(+cs7.refunds_cash === 1000 && +cs7.returns_total === 3000, 'the cash book counts cash refunds and all returns');
+  ok(+cs7.wallet_cash >= 500, 'the cash book counts wallet money taken in cash');
+  const g7 = (await as('ravi', 'select public.gst_report($1,$2,$2) g', [A, today7]))[0].g;
+  ok(g7.returns.count === 3 && +g7.returns.value === 3000, 'the GST report lists returns as credit notes');
+  // held bills / tables
+  await as('suresh', `insert into tabs(store_id,kind,label,items) values ($1,'table','Table 4','[{"name":"Tea","price":20,"qty":2,"gst_rate":5}]')`, [A]);
+  ok((await as('meena', 'select count(*)::int n from tabs'))[0].n === 1 && (await as('anita', 'select count(*)::int n from tabs'))[0].n === 0, 'held bills and tables are shared in the store only');
+  // packages
+  const pk = (await as('meena', `insert into packages(store_id,name,price,visits,days,discount_pct) values ($1,'10 haircuts',1500,10,180,5) returning id`, [A]))[0].id;
+  const pb = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash','9640000006')`, [A, JSON.stringify([{ name: 'Package: 10 haircuts', price: 1500, qty: 1, gst_rate: 18 }])]))[0];
+  const cp = (await as('suresh', 'select public.give_package($1,$2) id', [pb.bill_id, pk]))[0].id;
+  ok(+(await as('suresh', 'select public.use_package_visit($1) n', [cp]))[0].n === 9, 'a package is sold with a bill and visits are counted down');
+  ok(await fails('suresh', 'select public.give_package($1,$2)', [pb.bill_id, pk]), 'one bill gives one package');
+  // feedback
+  const tk = (await as('ravi', 'select pay_token from bills where id=$1', [pb.bill_id]))[0].pay_token;
+  ok((await anon('select public.feedback_info($1,$2) f', [pb.bill_id, tk]))[0].f.bill_no > 0, 'the feedback page opens with the bill\'s secret');
+  ok((await anon('select public.feedback_info($1,$2) f', [pb.bill_id, 'a'.repeat(32)]))[0].f === null, 'the feedback page shows nothing with a wrong secret');
+  await anon(`select public.give_feedback($1,$2,2,'slow service')`, [pb.bill_id, tk]);
+  ok((await as('ravi', `select count(*)::int n from alerts where text like '2-star feedback%slow service%'`))[0].n === 1, 'low ratings alert the owner');
+  ok(await fails(null, `select public.give_feedback($1,$2,5)`, [pb.bill_id, tk]), 'feedback can be given once per bill');
+  // insights
+  const ins = (await as('ravi', 'select public.insights($1,$2,$2) i', [A, today7]))[0].i;
+  ok(+ins.sales > 0 && ins.top_products.length > 0 && ins.by_hour.length > 0, 'insights show sales, top products and busy hours');
+  ok(await fails('suresh', 'select public.insights($1,$2,$2)', [A, today7]), 'cashiers can\'t see insights');
+  // public pages
+  const slug = (await as('meena', 'select public.set_public_pages($1,true,true) s', [A]))[0].s;
+  ok(/^[a-z0-9-]+-pune$/.test(slug), `the shop gets a public page address (${slug})`);
+  const cat = (await anon('select public.catalogue($1) c', [slug]))[0].c;
+  ok(cat && cat.products.length > 0 && !('cost' in cat.products[0]), 'anyone can see the online catalogue, without cost prices');
+  ok((await anon('select public.catalogue($1) c', ['anita-tailors-mumbai']))[0].c === null, 'shops that haven\'t switched it on show nothing');
+  const at = new Date(Date.now() + 2 * 864e5).toISOString();
+  await anon(`select public.book_slot($1,'Kiran','9640000007','Haircut',$2)`, [slug, at]);
+  ok((await as('suresh', `select status from appointments where phone='9640000007'`))[0].status === 'requested', 'customers can ask for an appointment online');
+  ok(await fails(null, `select public.book_slot($1,'Kiran','9640000008','Haircut',$2)`, [slug, at], 'taken'), 'a taken time can\'t be booked twice');
+  ok(await fails(null, `select public.book_slot('anita-tailors-mumbai','Kiran','9640000008','x',$1)`, [at]), 'booking needs the shop to switch it on');
+  ok(await fails('meena', `update stores set slug='hack' where id=$1`, [A]), 'the page address can\'t be typed in');
+  // store referrals
+  await as('admin', `select public.admin_set_plan($1,null,'active')`, [B]);
+  const rc = (await as('ravi', 'select ref_code from stores where id=$1', [A]))[0].ref_code;
+  ok(/^TT[0-9A-F]{5}$/.test(rc), `every shop gets a referral code (${rc})`);
+  ok((await as('anita', 'select public.set_store_referrer($1,$2) n', [B, rc]))[0].n.length > 0, 'a new shop can say who referred it');
+  ok(await fails('anita', 'select public.set_store_referrer($1,$2)', [B, rc]), 'the referral can be saved only once');
+  // plan fees
+  const pay = (await as('ravi', `select public.submit_plan_payment($1,'growth',12,'412345678901') id`, [A]))[0].id;
+  ok(await fails('suresh', `select public.submit_plan_payment($1,'growth',1,'412345678902')`, [A]), 'only the owner sends plan payments');
+  ok(await fails('ravi', 'select public.admin_decide_payment($1,true)', [pay]), 'an owner can\'t confirm their own payment');
+  await as('admin', 'select public.admin_decide_payment($1,true)', [pay]);
+  ok(!!(await as('ravi', 'select paid_until from stores where id=$1', [A]))[0].paid_until, 'when TillTalk confirms the payment the plan runs for a year');
+  // expiry
+  await as('meena', `select public.create_purchase($1,$2::jsonb)`, [A, JSON.stringify([{ name: 'Shirt', product_id: rp, qty: 5, cost: 600, gst_rate: 5, batch: 'B12', expiry: new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10) }])]);
+  const ex = await as('suresh', 'select * from public.expiring($1,30)', [A]);
+  ok(ex.length === 1 && ex[0].batch === 'B12' && ex[0].days_left >= 9, 'goods expiring soon are listed with their batch');
+  }
   await as(null, 'delete from stores where id=$1', [A]);
   ok((await as(null, 'select count(*)::int n from stock_moves')).length === 1, 'deleting a whole store still works');
 
