@@ -235,3 +235,28 @@ html.brandsite .tag.ok{background:#E8481F}
 .freemeters{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
 .meter{display:grid;gap:4px}.meter .bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;display:block}
 .meter .bar span{display:block;height:100%;background:var(--warn);border-radius:99px}
+/* Simple screens: bigger text and buttons, only everyday choices */
+html.simple{font-size:18px}
+html.simple body{font-size:18px}
+html.simple .btn,html.simple .wa{min-height:56px;font-size:18px;border-radius:16px}
+html.simple input,html.simple select{min-height:52px;font-size:18px}
+html.simple .seg button{min-height:56px;font-size:17px}
+html.simple .tabs a{font-size:14px;min-height:64px}html.simple .tabs svg{width:28px;height:28px}
+html.simple .tile .tl{font-size:15px}html.simple .tile .ti{width:56px;height:56px;font-size:30px}
+html.simple .item{padding:16px 4px}
+html.simple .adv{display:none!important}
+html.simple.showadv .adv{display:revert!important}
+.moreopt{grid-column:1/-1;justify-self:start}
+.shome{display:grid;gap:14px}
+.stoday{position:relative;display:grid;gap:2px;padding:20px;border-radius:22px;background:linear-gradient(135deg,color-mix(in srgb,var(--acc) 30%,var(--card)),var(--card));border:1px solid var(--line)}
+.stoday>span:first-child{font-size:20px;font-weight:600}.stoday b{font:700 46px/1.05 'Inter Tight',sans-serif}
+.speak{position:absolute;right:14px;top:14px;width:60px;height:60px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:28px;cursor:pointer}
+.snew{display:flex;align-items:center;justify-content:center;gap:14px;min-height:96px;border-radius:24px;background:var(--acc);color:#1a0f1f;font:700 28px 'Inter Tight',sans-serif;text-decoration:none}
+[data-theme=light] .snew{color:#fff}.snew span{font-size:44px}
+.sgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stile{display:grid;justify-items:center;gap:6px;padding:18px 10px;border-radius:22px;background:var(--card);border:2px solid color-mix(in srgb,var(--tc) 50%,var(--line));color:var(--ink);text-decoration:none;text-align:center;min-height:150px;align-content:center}
+.stile .si{font-size:52px;line-height:1}.stile b{font-size:19px}.stile span:last-child:not(.si){font-size:16px;color:var(--mut)}
+.stylepick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stylecard{display:flex;gap:12px;align-items:center;text-align:left;padding:14px;border-radius:14px;border:1px solid var(--line);background:var(--deep);color:var(--ink);cursor:pointer}
+.stylecard.on{border:2px solid var(--acc);padding:13px}.stylecard .si{font-size:34px}.stylecard>span:last-child{display:grid;gap:2px}
+.stylecard:disabled{cursor:default}

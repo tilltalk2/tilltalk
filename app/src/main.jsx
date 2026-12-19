@@ -7,6 +7,7 @@ import './styles.css';
 import { applyTheme, applyBg } from './lib/look.js';
 
 applyTheme(); applyBg();
+try { document.documentElement.classList.toggle('simple', (localStorage.getItem('tt_ui') || localStorage.getItem('tt_shop_ui')) === 'simple'); } catch { /* private mode */ }
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));

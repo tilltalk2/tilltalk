@@ -1,3 +1,4 @@
+import { setShopUi, uiFromUser } from './uimode.js';
 import { themeFromUser, loadShopBg } from './look.js';
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { supabase } from './supabase.js';
@@ -37,7 +38,9 @@ export function SessionProvider({ children }) {
     let plan = null;
     if (m?.store) ({ data: plan } = await supabase.from('plans').select('*').eq('id', m.store.plan_id).maybeSingle());
     themeFromUser(user);
-    supabase.auth.getUser().then(({ data }) => data?.user && themeFromUser(data.user)).catch(() => {});
+    uiFromUser(user);
+    if (m?.store) setShopUi(m.store.settings?.ui);
+    supabase.auth.getUser().then(({ data }) => { if (data?.user) { themeFromUser(data.user); uiFromUser(data.user); } }).catch(() => {});
     if (m?.store) loadShopBg(m.store.id).catch(() => {});
     const next = { loading: false, user, store: m?.store || null, role: m?.role || null, me: m ? { name: m.name } : null, isAdmin: !!admin, locked, plan, stores };
     if (next.store) try { localStorage.setItem('tt_sess_' + user.id, JSON.stringify({ ...next, user: undefined })); } catch { /* full */ }

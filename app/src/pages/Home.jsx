@@ -1,3 +1,5 @@
+import { useSimple } from '../lib/useui.js';
+import { sayAmount, canSpeak } from '../lib/uimode.js';
 import { FreeBanner } from '../lib/freeplan.jsx';
 import { t as tr, getLang } from '../lib/i18n.js';
 import { useEffect, useState } from 'react';
@@ -15,6 +17,7 @@ export default function Home() {
   const [asks, setAsks] = useState(0);
   const [web, setWeb] = useState({ n: 0 });
   const addons = useAddons();
+  const simple = useSimple();
   // Discount requests from cashiers, checked every 15 seconds
   useEffect(() => {
     if (!can('settings')) return;
@@ -65,6 +68,7 @@ export default function Home() {
   const mx = Math.max(1, ...days.map((x) => x.v));
   const creditDue = +h.credit_due;
   const u = d.usage;
+  if (simple) return <SimpleHome today={today} creditDue={creditDue} web={web} alerts={d.alerts} storeId={store.id} asks={asks} />;
 
   return (
     <>
@@ -264,5 +268,36 @@ function MsgLow({ u }) {
       </div>
       <span className="small mut">Messages reset on the 1st. Move to a bigger plan for more.</span>
     </Link>
+  );
+}
+
+// Simple screen: big pictures and words, the few things a shop does every day, and a speaker button.
+function SimpleHome({ today, creditDue, web, alerts, storeId, asks }) {
+  const lang = getLang();
+  const T = [
+    { to: '/reminders', ic: '📒', label: tr('Credit pending'), sub: inr(creditDue), c: C.amber },
+    { to: '/customers', ic: '👥', label: tr('Customers'), c: C.blue },
+    { to: '/stock', ic: '📦', label: tr('Stock'), c: C.green },
+    { to: '/cash', ic: '💵', label: tr('Cash book'), c: C.teal },
+    { to: '/reminders', ic: '🔔', label: tr('Reminders'), c: C.pink },
+    { to: '/settings', ic: '⚙️', label: tr('Settings'), c: C.violet },
+  ];
+  return (
+    <div className="shome">
+      <FreeBanner storeId={storeId} />
+      {web.n > 0 && <Link className="card neworder" to="/online-orders" style={{ textDecoration: 'none', color: 'inherit' }}><b>🛍️ {web.n} {web.n === 1 ? 'new online order' : 'new online orders'}</b></Link>}
+      {asks > 0 && <Link className="card freebar" to="/approvals" style={{ textDecoration: 'none', color: 'inherit' }}><b>✋ {asks} discount request{asks === 1 ? '' : 's'}</b></Link>}
+      {alerts.length > 0 && <Link className="card" to="/alerts" style={{ textDecoration: 'none', color: 'inherit', borderColor: 'var(--acc)' }}><b>⚠️ {alerts.length} {tr('Alerts')}</b><span className="small mut">{alerts[0].text}</span></Link>}
+      <div className="stoday">
+        <span>{tr('Today')}</span>
+        <b>{inr(today.total)}</b>
+        <span className="small mut">🧾 {today.n}</span>
+        {canSpeak() && <button className="speak" onClick={() => sayAmount(today.total, lang)} aria-label="Hear today's sales">🔊</button>}
+      </div>
+      <Link className="snew" to="/bill/new"><span aria-hidden="true">🧾</span>{tr('New bill')}</Link>
+      <div className="sgrid">
+        {T.map((x) => <Link key={x.ic} to={x.to} className="stile" style={{ '--tc': x.c }}><span className="si" aria-hidden="true">{x.ic}</span><b>{x.label}</b>{x.sub && <span>{x.sub}</span>}</Link>)}
+      </div>
+    </div>
   );
 }

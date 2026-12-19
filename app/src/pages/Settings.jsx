@@ -1,3 +1,5 @@
+import { uiMode } from '../lib/uimode.js';
+import { StylePicker } from '../lib/stylepick.jsx';
 import { ThemePicker, BackgroundPicker } from '../lib/lookui.jsx';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { Tiles, C } from '../lib/tiles.jsx';
@@ -18,6 +20,7 @@ const SECTIONS = (s) => {
   const st = s.store, own = s.role === 'owner', mgr = s.can('settings');
   return [
     { id: 'account', icon: '👤', label: 'My account', sub: 'Password, language', color: C.blue, show: true },
+    { id: 'style', icon: '🔠', label: 'Simple or professional', sub: uiMode() === 'simple' ? 'Simple screens' : 'Professional screens', color: C.green, show: true },
     { id: 'shop', icon: '🏪', label: 'Store profile', sub: st.upi_id ? 'UPI, GSTIN' : 'Add your UPI ID', color: C.pink, show: mgr, warn: !st.upi_id },
     { id: 'products', icon: '📦', label: 'Products', sub: 'Prices, barcodes, stock', color: C.amber, show: mgr },
     { id: 'staff', icon: '👥', label: 'Staff logins', sub: 'Add, reset, remove', color: C.violet, show: s.can('staff') },
@@ -70,6 +73,7 @@ export default function Settings() {
     qr: <CounterQr store={store} />,
     online: <PublicPages store={store} onSaved={s.refresh} />,
     refer: <ReferShop store={store} />,
+    style: <StylePicker store={store} owner={s.role === 'owner'} onSaved={s.refresh} />,
     look: <><ThemePicker /><BackgroundPicker store={store} owner={s.role === 'owner'} /></>,
   }[section];
   return (

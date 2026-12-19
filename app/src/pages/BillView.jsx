@@ -1,3 +1,5 @@
+import { isSimple, canSpeak, sayAmount } from '../lib/uimode.js';
+import { getLang } from '../lib/i18n.js';
 import { t as tr, billWords } from '../lib/i18n.js';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
@@ -171,6 +173,7 @@ export default function BillView() {
       )}
       {pr && <PrintMenu store={store} to={(f) => `/print/bill/${b.id}?f=${f}`} onClose={() => setPr(false)} />}
       {ret && <ReturnForm b={b} rets={rets} onClose={() => setRet(false)} onDone={() => { setRet(false); load(); }} />}
+      {isSimple() && canSpeak() && <button className="btn ghost" onClick={() => sayAmount(b.total, getLang())}>🔊 Hear the total</button>}
       <Link className="btn" to="/bill/new">{tr('Start a new bill')}</Link>
       {qr && <UpiQr store={store} amount={upiWait ? upiDue(b) : b.total - b.advance} note={`Bill ${b.bill_no}`} onClose={() => setQr(false)} onPaid={upiWait ? confirmUpi : (due ? async () => { await paid('UPI'); setQr(false); } : undefined)} />}
       {ask && <Confirm text={`Cancel bill #${b.bill_no} for ${inr(b.total)}? It stays in your records marked Cancelled, and is left out of sales.`} yes="Cancel bill" busy={busy} onYes={cancel} onNo={() => setAsk(false)} />}

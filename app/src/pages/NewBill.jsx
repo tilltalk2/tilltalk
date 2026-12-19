@@ -1,3 +1,4 @@
+import { useSimple } from '../lib/useui.js';
 import { FreeBanner, refreshFree } from '../lib/freeplan.jsx';
 import { t as tr } from '../lib/i18n.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -17,7 +18,12 @@ const r2 = (x) => Math.round(+x * 100) / 100;
 const isVoucher = (c) => /^GV[0-9A-F]{8}$/.test(c);
 
 // Make a new bill, or edit one (/bill/:id/edit, owner/manager only).
+const PAYIC = { Cash: '💵', UPI: '📱', Card: '💳', Credit: '📒', Split: '➗' };
+
 export default function NewBill() {
+  const simple = useSimple();
+  const [more, setMore] = useState(false);
+  useEffect(() => { document.documentElement.classList.toggle('showadv', more); return () => document.documentElement.classList.remove('showadv'); }, [more]);
   const { store, role } = useSession();
   const manager = role === 'owner' || role === 'manager';
   const { id: editId } = useParams();
@@ -426,7 +432,7 @@ export default function NewBill() {
           : `Returning customer · ${found.stats?.visits || 0} visits · spent ${inr(found.stats?.spent || 0)}${+found.stats?.credit_due ? ` · ${inr(found.stats.credit_due)} credit pending` : ''}${loy ? ` · ${found.points || 0} points` : ''}${+found.wallet > 0 ? ` · ${inr(found.wallet)} in wallet` : ''}`}
       </p>}
       {addons.has('wholesale') && !quoteMode && (found?.price_list === 'wholesale' || manager) && products.some((p) => p.wholesale_price != null) && (
-        <label className="sw"><input type="checkbox" checked={ws} onChange={(e) => setWs(e.target.checked)} /> Wholesale prices{found?.price_list === 'wholesale' ? ' (wholesale customer)' : ''}</label>
+        <label className="sw adv"><input type="checkbox" checked={ws} onChange={(e) => setWs(e.target.checked)} /> Wholesale prices{found?.price_list === 'wholesale' ? ' (wholesale customer)' : ''}</label>
       )}
       {found?.member && !editId && (
         <div className="note" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -463,7 +469,7 @@ export default function NewBill() {
         <form className="row3" onSubmit={addCustom}>
           <input value={custom.n} onChange={(e) => setCustom({ ...custom, n: e.target.value })} placeholder={tr('Other item')} aria-label="Item name" required />
           <input value={custom.p} onChange={(e) => setCustom({ ...custom, p: e.target.value })} type="number" step="0.01" min="0" inputMode="decimal" placeholder={tr('Price')} aria-label="Price incl. GST" required />
-          <select value={custom.g} onChange={(e) => setCustom({ ...custom, g: e.target.value })} aria-label="GST rate">{GST_RATES.map((g) => <option key={g} value={g}>{g}%</option>)}</select>
+          <select className="adv" value={custom.g} onChange={(e) => setCustom({ ...custom, g: e.target.value })} aria-label="GST rate">{GST_RATES.map((g) => <option key={g} value={g}>{g}%</option>)}</select>
           <button className="btn ghost">{tr('Add')}</button>
         </form>
         {(store.packs || []).includes('gold') && <button className="btn ghost" onClick={() => setGold(true)}>Gold item or old-gold exchange</button>}
@@ -486,8 +492,9 @@ export default function NewBill() {
       </div>
 
       <div className="grid2">
-        <label>{tr('Discount (₹)')}<input value={disc} onChange={(e) => { setDisc(e.target.value); if (ask && ask.status !== 'waiting') setAsk(null); }} type="number" min="0" inputMode="decimal" /></label>
-        {!editId && !quoteMode && <label>{tr('Offer or referral code')}<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Offer, referral or gift voucher" autoComplete="off" />
+        {simple && <button type="button" className="chip moreopt" onClick={() => setMore(!more)} aria-expanded={more}>{more ? '▴ Fewer options' : '▾ Discount and more'}</button>}
+        <label className="adv">{tr('Discount (₹)')}<input value={disc} onChange={(e) => { setDisc(e.target.value); if (ask && ask.status !== 'waiting') setAsk(null); }} type="number" min="0" inputMode="decimal" /></label>
+        {!editId && !quoteMode && <label className="adv">{tr('Offer or referral code')}<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Offer, referral or gift voucher" autoComplete="off" />
           {codeInfo && <span className="small" style={{ color: codeInfo.kind === 'offer' || codeInfo.ok ? 'var(--good)' : 'var(--warn)' }}>
             {codeInfo.kind === 'voucher' ? (codeInfo.ok ? `Gift voucher: ${inr(codeInfo.balance)} left${codeInfo.for ? ` (for ${codeInfo.for})` : ''}` : codeInfo.why)
               : codeInfo.kind === 'offer' ? `Offer: ${codeInfo.name}` : codeInfo.kind === 'referral' ? (codeInfo.ok ? `Referred by ${codeInfo.from}: ${inr(codeInfo.discount)} off` : codeInfo.why) : codeInfo.why || 'No offer or referral with this code'}
@@ -516,7 +523,7 @@ export default function NewBill() {
         )}
         <div style={{ display: 'grid', gap: 4 }}>
           {!quoteMode && <span className="small mut">{tr('Payment')}</span>}
-          {!quoteMode && <div className="seg">{['Cash', 'UPI', 'Card', 'Credit', 'Split'].map((m) => <button key={m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{m === 'Split' ? 'Split' : tr(m)}</button>)}</div>}
+          {!quoteMode && <div className="seg">{['Cash', 'UPI', 'Card', 'Credit', 'Split'].map((m) => <button key={m} className={(mode === m ? 'on' : '') + (m === 'Split' || m === 'Card' ? ' adv' : '')} onClick={() => setMode(m)}>{simple && <span aria-hidden="true">{PAYIC[m]} </span>}{m === 'Split' ? 'Split' : tr(m)}</button>)}</div>}
         </div>
       </div>
       {mode === 'Split' && !quoteMode && (
