@@ -24,7 +24,7 @@ async def main():
         await pg.get_by_role('button', name='Log in').click()
         await has('Today ·')
         await pg.goto(BASE + '/admin')
-        ok(await has('TillTalk admin') and await has('Due this month'), 'admin opens on the summary')
+        ok(await has('admin') and await has('Due this month'), 'admin opens on the summary')
         for t in ['New shops', 'Payments', 'Stores', 'Plan requests', 'Add-on prices', 'Plans', 'Setup sheet']:
             ok(await pg.locator('a.tile', has_text=t).count() >= 1, f'tile: {t}')
         ok(await pg.locator('table').count() == 0, 'no long store table on the front')

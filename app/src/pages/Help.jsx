@@ -1,3 +1,4 @@
+import { Logo, AppIcon, PoweredBy } from '../lib/brand.jsx';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { SUPPORT_EMAIL } from './Legal.jsx';
@@ -114,7 +115,7 @@ export default function Help({ standalone }) {
   if (!standalone) return body;
   return (
     <div className="legal">
-      <header className="lhead"><Link to="/" className="brand">TillTalk</Link><Link to="/login" className="chip">Log in</Link></header>
+      <header className="lhead"><Link to="/" className="brand" aria-label="TillTalk home"><Logo h={36} /></Link><Link to="/login" className="chip">Log in</Link></header>
       <article style={{ display: 'grid', gap: 14 }}>{body}</article>
     </div>
   );
@@ -128,7 +129,8 @@ export function SetupSheet() {
     <div style={{ background: '#fff', color: '#000', minHeight: '100vh', padding: 24, font: '14px/1.5 Arial, sans-serif' }}>
       <style>{'@page { size: A4; margin: 12mm } @media print { .noprint { display: none } } html,body,#root{background:#fff!important;color:#000!important}'}</style>
       <div className="noprint" style={{ marginBottom: 12, display: 'flex', gap: 8 }}><button className="btn" onClick={() => window.print()}>Print</button><Link className="btn ghost" to="/help" style={{ color: '#000', borderColor: '#999' }}>Back</Link></div>
-      <h1 style={{ fontSize: 24, color: '#000' }}>TillTalk · Shop setup sheet</h1>
+      <img src="/brand/logo.svg" alt="TillTalk" style={{ height: 40, display: 'block' }} />
+      <h1 style={{ fontSize: 24, color: '#000' }}>Shop setup sheet</h1>
       <p style={{ margin: '4px 0 14px' }}>Fill this in with the owner, then set the shop up on their phone in about 15 minutes.</p>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 28px' }}>
         <div>

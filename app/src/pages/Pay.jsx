@@ -1,3 +1,4 @@
+import { Logo, AppIcon, PoweredBy } from '../lib/brand.jsx';
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { supabase } from '../lib/supabase.js';
@@ -40,7 +41,7 @@ export default function Pay() {
         </div>
         <button className="btn ghost" onClick={() => { navigator.clipboard?.writeText(info.upi).then(() => setCopied(true)); }}>{copied ? 'Copied' : `UPI ID: ${info.upi}`}</button>
         <p className="small mut" style={{ margin: 0 }}>The money goes straight to the shop's own UPI ID. Show the shop your payment confirmation.</p>
-        <p className="small mut" style={{ margin: 0 }}>Billing by TillTalk</p>
+        <p style={{ margin: 0 }}><PoweredBy text="Billing by" /></p>
       </div>
     </div>
   );

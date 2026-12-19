@@ -1,7 +1,7 @@
 // TillTalk service worker: keeps the app itself on the phone so it opens
 // without internet. Data (bills, customers) always comes from the server;
 // bills made offline are queued by the app and sent when back online.
-const CACHE = 'tilltalk-app-v1';
+const CACHE = 'tilltalk-app-v2';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
@@ -20,7 +20,7 @@ self.addEventListener('fetch', (e) => {
       .catch(() => caches.match('/index.html')));
     return;
   }
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/')) {
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/brand/') || url.pathname.startsWith('/bg/')) {
     // File names change with every release, so a saved copy is always right.
     e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((r) => {
       if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }

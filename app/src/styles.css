@@ -153,3 +153,9 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 [data-theme=light] .modal{background:#2a103066}
 [data-theme=light] .tile .ti{background:color-mix(in srgb,var(--tc) 30%,#fff);border-color:color-mix(in srgb,var(--tc) 70%,#fff)}
 [data-theme=light] .kpi2{background:linear-gradient(135deg,color-mix(in srgb,var(--tc) 32%,#fff),#fff)}
+/* Brand logo */
+.logo{display:inline-flex;align-items:center;line-height:0}.logo img{height:100%;width:auto;display:block}
+.logo .logo-l{display:none}
+[data-theme=light] .logo .logo-l{display:block}[data-theme=light] .logo .logo-d{display:none}
+.powered{display:inline-flex;align-items:center;gap:6px;justify-content:center;text-decoration:none;color:var(--mut)}
+.toplogo{display:block;flex:none}

@@ -1,3 +1,4 @@
+import { Logo, AppIcon, PoweredBy } from '../lib/brand.jsx';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase.js';
@@ -31,7 +32,7 @@ export default function Landing() {
   return (
     <div className="site">
       <header className="lhead">
-        <span className="brand">TillTalk</span>
+        <Link to="/" className="brand" aria-label="TillTalk home"><Logo h={40} /></Link>
         <nav><a href="#features">Features</a><a href="#pricing">Pricing</a><Link to="/help">Help</Link><Link className="chip" to="/login">Log in</Link></nav>
       </header>
 
@@ -103,7 +104,7 @@ export default function Landing() {
       </section>
 
       <footer className="foot">
-        <span>© {new Date().getFullYear()} TillTalk</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><AppIcon size={22} />© {new Date().getFullYear()} TillTalk</span>
         <Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/help">Help</Link>
         <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
       </footer>

@@ -1,3 +1,4 @@
+import { Logo, AppIcon, PoweredBy } from '../lib/brand.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { supabase, friendly } from '../lib/supabase.js';
 import { inr, waLink } from '../lib/format.js';
@@ -10,7 +11,7 @@ const Head = ({ s }) => (
     <div><h2 style={{ margin: 0 }}>{s.name}</h2><span className="small mut">{[s.city, s.address].filter(Boolean).join(' · ')}</span></div>
   </div>
 );
-const Foot = () => <p className="small mut" style={{ margin: 0, textAlign: 'center' }}>Powered by TillTalk</p>;
+const Foot = () => <p style={{ margin: 0, textAlign: 'center' }}><PoweredBy /></p>;
 
 // /shop/:slug — the shop's public product list; the order goes to the shop's WhatsApp.
 export function Shop() {

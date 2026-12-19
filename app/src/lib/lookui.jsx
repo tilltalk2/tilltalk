@@ -47,7 +47,7 @@ export function BackgroundPicker({ store, owner }) {
     setBusy(true);
     const err = await saveShopBg(store.id, v);
     setBusy(false);
-    if (err) toast(friendly(err)); else { setBg(v); toast('Background changed'); }
+    if (err) toast(err.code === 'PGRST205' || /store_look/.test(err.message || '') ? 'Backgrounds aren\'t set up yet: run database script 14 in Supabase.' : friendly(err)); else { setBg(v); toast('Background changed'); }
   }
   async function upload(e) {
     const f = e.target.files?.[0]; e.target.value = '';

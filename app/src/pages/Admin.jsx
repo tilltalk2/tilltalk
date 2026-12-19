@@ -1,3 +1,4 @@
+import { Logo, AppIcon, PoweredBy } from '../lib/brand.jsx';
 import { ThemeButton } from '../lib/lookui.jsx';
 import { logOut } from '../lib/session.jsx';
 import { useEffect, useState } from 'react';
@@ -78,7 +79,7 @@ export default function Admin() {
   return wrap(s, <>
     {!sec ? <>
       <div className="row" style={{ alignItems: 'center' }}>
-        <h2 style={{ flex: '1 1 auto' }}>TillTalk admin</h2>
+        <h2 style={{ flex: '1 1 auto', display: 'flex', alignItems: 'center', gap: 10 }}><Logo h={34} /><span>admin</span></h2>
         {!s.store && <ThemeButton />}
         {!s.store && <button className="btn ghost fixed" onClick={logOut}>Log out</button>}
       </div>

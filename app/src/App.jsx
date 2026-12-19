@@ -1,3 +1,4 @@
+import { AppIcon } from './lib/brand.jsx';
 import { ThemeButton } from './lib/lookui.jsx';
 import { logOut } from './lib/session.jsx';
 import { t as tr } from './lib/i18n.js';
@@ -154,6 +155,7 @@ export default function App() {
       <OfflineBar />
       <PickLanguage />
       <header className="top">
+        <Link to="/" aria-label="Home" className="toplogo"><AppIcon size={36} /></Link>
         <div className="grow">
           <div className="small mut">{s.me?.name || 'You'} · {s.role === 'owner' ? 'Owner' : s.role === 'manager' ? 'Manager' : 'Cashier'}</div>
           {s.stores?.length > 1
