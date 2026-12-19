@@ -216,3 +216,7 @@ html.brandsite .tag.ok{background:#E8481F}
 @keyframes wdMsg{0%,50%{opacity:0;transform:translateY(12px)}54%,100%{opacity:1;transform:none}}
 @keyframes wdPaid{0%,72%{opacity:0;transform:translateY(12px)}76%,100%{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.wd-a{display:none}}
+.authtop{grid-column:1/-1;display:flex;align-items:center;gap:10px}
+.authlogo{line-height:0}
+.center>.authtop{position:fixed;top:0;left:0;right:0;padding:calc(12px + env(safe-area-inset-top)) 16px 0;max-width:1040px;margin:0 auto}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}

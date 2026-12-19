@@ -80,7 +80,7 @@ export default function Admin() {
   return wrap(s, <>
     {!sec ? <>
       <div className="row" style={{ alignItems: 'center' }}>
-        <h2 style={{ flex: '1 1 auto', display: 'flex', alignItems: 'center', gap: 10 }}><Logo h={34} /><span>admin</span></h2>
+        <h2 style={{ flex: '1 1 auto', display: 'flex', alignItems: 'center', gap: 10 }}><Link to="/admin" aria-label="Admin home" style={{ lineHeight: 0 }}><Logo h={34} /></Link><span>admin</span></h2>
         {!s.store && <ThemeButton />}
         {!s.store && <button className="btn ghost fixed" onClick={logOut}>Log out</button>}
       </div>

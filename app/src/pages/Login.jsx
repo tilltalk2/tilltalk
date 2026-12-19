@@ -1,5 +1,4 @@
-import { Logo, AppIcon, PoweredBy } from '../lib/brand.jsx';
-import { ThemeButton } from '../lib/lookui.jsx';
+import { AuthTop } from '../lib/brand.jsx';
 import { t as tr, LANGS, getLang, setLang } from '../lib/i18n.js';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -26,8 +25,9 @@ export default function Login() {
 
   return (
     <div className="auth">
+      <AuthTop />
       <div className="hero">
-        <div className="row" style={{ alignItems: 'center' }}><h1 style={{ flex: 1 }}><Logo h={46} /></h1><ThemeButton /></div>
+        <h1 className="sr-only">TillTalk</h1>
         <p className="mut">Billing for any kind of shop. Bills, reminders and offers go to customers on WhatsApp.</p>
       </div>
       <form className="card" onSubmit={submit}>

@@ -27,3 +27,18 @@ export function useBrandSite(on = true) {
     return () => { r.classList.remove('brandsite'); ['--bgimg', '--bgsize', '--bgrep'].forEach((k, i) => r.style.setProperty(k, prev[i])); };
   }, [on]);
 }
+
+// Top bar for pages outside the app (login, register, waiting screens): logo and Home both go to the front page.
+import { Link } from 'react-router-dom';
+import { ThemeButton } from './lookui.jsx';
+export function AuthTop({ home = true }) {
+  const installed = typeof window !== 'undefined' && window.matchMedia?.('(display-mode: standalone)').matches;
+  return (
+    <div className="authtop">
+      <Link to="/" aria-label="TillTalk home page" className="authlogo"><Logo h={40} /></Link>
+      <span style={{ flex: 1 }} />
+      {home && !installed && <Link className="chip" to="/" style={{ textDecoration: 'none' }}>← Home</Link>}
+      <ThemeButton />
+    </div>
+  );
+}

@@ -130,7 +130,7 @@ export function SetupSheet() {
     <div style={{ background: '#fff', color: '#000', minHeight: '100vh', padding: 24, font: '14px/1.5 Arial, sans-serif' }}>
       <style>{'@page { size: A4; margin: 12mm } @media print { .noprint { display: none } } html,body,#root{background:#fff!important;color:#000!important}'}</style>
       <div className="noprint" style={{ marginBottom: 12, display: 'flex', gap: 8 }}><button className="btn" onClick={() => window.print()}>Print</button><Link className="btn ghost" to="/help" style={{ color: '#000', borderColor: '#999' }}>Back</Link></div>
-      <img src="/brand/logo.svg" alt="TillTalk" style={{ height: 40, display: 'block' }} />
+      <Link to="/" aria-label="TillTalk home page" style={{ lineHeight: 0 }}><img src="/brand/logo.svg" alt="TillTalk" style={{ height: 40, display: 'block' }} /></Link>
       <h1 style={{ fontSize: 24, color: '#000' }}>Shop setup sheet</h1>
       <p style={{ margin: '4px 0 14px' }}>Fill this in with the owner, then set the shop up on their phone in about 15 minutes.</p>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 28px' }}>

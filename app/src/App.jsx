@@ -1,4 +1,4 @@
-import { AppIcon } from './lib/brand.jsx';
+import { AppIcon, AuthTop } from './lib/brand.jsx';
 import { ThemeButton } from './lib/lookui.jsx';
 import { logOut } from './lib/session.jsx';
 import { t as tr } from './lib/i18n.js';
@@ -99,6 +99,7 @@ export default function App() {
   if (s.locked && !s.isAdmin) {
     return (
       <div className="center">
+        <AuthTop home={false} />
         <div className="card" style={{ maxWidth: 440, textAlign: 'left' }}>
           {s.locked.why === 'pending' ? <>
             <h2>Waiting for approval</h2>
@@ -122,6 +123,7 @@ export default function App() {
     // Signed in with an email (meant for the TillTalk admin) but no admin rights.
     return (
       <div className="center">
+        <AuthTop home={false} />
         <div className="card" style={{ maxWidth: 440, textAlign: 'left' }}>
           <h2>No admin access yet</h2>
           <p className="mut" style={{ margin: 0 }}>You're logged in as {s.user.email}, but this login isn't a TillTalk admin, and it isn't linked to a store.</p>

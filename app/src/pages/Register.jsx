@@ -1,3 +1,4 @@
+import { AuthTop } from '../lib/brand.jsx';
 import { logOut } from '../lib/session.jsx';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -52,6 +53,7 @@ export default function Register({ finishing }) {
 
   return (
     <div className="auth">
+      <AuthTop home={!finishing} />
       <div className="hero">
         <h1>{finishing ? 'Your store' : 'New store'}</h1>
         <p className="mut">Each store gets its own login, customers, bills and WhatsApp messages. No other store can see them.</p>
