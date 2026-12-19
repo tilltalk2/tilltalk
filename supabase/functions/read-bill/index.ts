@@ -60,6 +60,8 @@ Deno.serve(async (req) => {
     const { data: m } = await admin.from('members').select('role,active,store:stores(status)').eq('store_id', store_id).eq('user_id', auth.user.id).maybeSingle();
     // deno-lint-ignore no-explicit-any
     if (!m || !m.active || !['owner', 'manager'].includes(m.role) || !['trial', 'active'].includes((m as any).store?.status)) return json({ error: 'Only the owner or a manager can do this' }, 403);
+    const { data: allowed } = await admin.rpc('has_addon', { p_store: store_id, p_addon: 'photo_bills' });
+    if (allowed === false) return json({ error: 'Reading bills from photos is an add-on. The owner can add it in Settings → Add-ons.' }, 402);
     const day = new Date().toISOString().slice(0, 10);
     const u = used.get(store_id);
     const n = u && u.day === day ? u.n : 0;

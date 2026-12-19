@@ -121,7 +121,7 @@ export function PrintDoc() {
   const inter = !!(sc && cc && sc !== cc);
   const fct = b && +b.subtotal > 0 ? +b.total / +b.subtotal : 1;
   const lines = b
-    ? b.bill_items.map((i) => ({ name: i.name, hsn: i.hsn, qty: +i.qty, price: +i.price, gst_rate: +i.gst_rate, val: +i.price * +i.qty * fct, gross: +i.price * +i.qty }))
+    ? b.bill_items.map((i) => ({ name: i.name + (i.serial ? ` (SN ${i.serial})` : '') + (i.warranty_months ? ` · ${i.warranty_months}m warranty` : ''), hsn: i.hsn, qty: +i.qty, price: +i.price, gst_rate: +i.gst_rate, val: +i.price * +i.qty * fct, gross: +i.price * +i.qty }))
     : r.return_items.map((i) => ({ name: i.name, hsn: i.hsn, qty: +i.qty, price: +i.amount / +i.qty, gst_rate: +i.gst_rate, val: +i.amount, gross: +i.amount }));
   const rows = gstRows(lines, inter);
   const total = b ? +b.total : +r.amount;

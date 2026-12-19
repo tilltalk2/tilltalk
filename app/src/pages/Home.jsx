@@ -5,11 +5,13 @@ import { supabase } from '../lib/supabase.js';
 import { useSession } from '../lib/session.jsx';
 import { inr, dstr, tstr, ago, startOfDay, MONTHS } from '../lib/format.js';
 import { Icon, Loading } from '../lib/ui.jsx';
+import { useAddons } from '../lib/addons.jsx';
 
 export default function Home() {
   const { store, role, can } = useSession();
   const [d, setD] = useState(null);
   const [asks, setAsks] = useState(0);
+  const addons = useAddons();
   // Discount requests from cashiers, checked every 15 seconds
   useEffect(() => {
     if (!can('settings')) return;
@@ -118,6 +120,9 @@ export default function Home() {
           can('settings') && ['/summary', 'Day summary'],
           can('settings') && ['/insights', 'Insights'],
           ['/vouchers', 'Gift vouchers'],
+          addons.has('delivery') && ['/deliveries', 'Home delivery'],
+          addons.has('warranty') && ['/warranty', 'Warranty lookup'],
+          role === 'owner' && addons.has('salary') && ['/salary', 'Staff salary'],
           role === 'owner' && ['/backup', 'Backup and Tally'],
           role === 'owner' && ['/alerts', tr('Alerts')],
           role === 'owner' && ['/branches', tr('Branches')],

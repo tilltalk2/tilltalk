@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { supabase, friendly } from '../lib/supabase.js';
 import { useSession, toast } from '../lib/session.jsx';
 import { inr, waLink, GST_RATES } from '../lib/format.js';
+import { useAddons, BuyAddon } from '../lib/addons.jsx';
 
 const saveSettings = async (store, patch, onSaved, msg = 'Saved') => {
   const { error } = await supabase.from('stores').update({ settings: { ...(store.settings || {}), ...patch } }).eq('id', store.id);
@@ -89,7 +90,12 @@ export function Controls({ store, onSaved }) {
 }
 
 // Online catalogue and appointment booking pages.
-export function PublicPages({ store, onSaved }) {
+export function PublicPages(props) {
+  const a = useAddons();
+  if (a.ready && !a.has('online')) return <section className="card"><h3>Online shop page and booking</h3><span className="small mut">{a.info('online').description}. Add-on: {inr(a.info('online').price)}/month.</span><BuyAddon x={a.info('online')} /></section>;
+  return <PublicPagesInner {...props} />;
+}
+function PublicPagesInner({ store, onSaved }) {
   const st = store.settings || {};
   const [f, setF] = useState({ cat: !!st.catalogue_on, book: !!st.booking_on, services: (st.services || []).join(', '), open: st.open_at || '10:00', close: st.close_at || '20:00', slot: String(st.slot_minutes || 30) });
   const [qr, setQr] = useState('');

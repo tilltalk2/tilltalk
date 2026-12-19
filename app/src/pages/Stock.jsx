@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase, friendly, tenDigits } from '../lib/supabase.js';
 import { useSession, toast } from '../lib/session.jsx';
 import { inr, dstr, tstr, localDate, GST_RATES } from '../lib/format.js';
 import { Back, Confirm, Loading } from '../lib/ui.jsx';
 import { fetchAll } from '../lib/data.js';
 import Scanner from '../lib/Scanner.jsx';
+import { useAddons } from '../lib/addons.jsx';
 
 const n = (x) => +(+x).toFixed(3);
 const isLow = (p) => p.low_at != null && +p.stock <= +p.low_at;
@@ -49,6 +50,11 @@ function StockList({ store, mgr }) {
         {mgr && <div className="kpi"><span>Stock value at cost</span><b>{inr(value)}</b></div>}
       </div>
       {mgr && <Link className="btn" to="/stock/purchase/new">Record goods bought</Link>}
+      <div className="tools">
+        <Link className="btn ghost" to="/reorder">Reorder and suppliers{low ? ` (${low} low)` : ''}</Link>
+        {mgr && <Link className="btn ghost" to="/labels">Print labels</Link>}
+        {mgr && <Link className="btn ghost" to="/products/import">Add products from Excel</Link>}
+      </div>
       {(store.packs || []).includes('expiry') && <Link className="btn ghost" to="/expiring">Expiring soon</Link>}
       {list.length > 8 && <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search stock" />}
       <div className="list">
@@ -208,6 +214,17 @@ export function NewPurchase() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
+  const [qs] = useSearchParams();
+  const poId = qs.get('po');
+  // Goods arrived for a purchase order: start from what was ordered
+  useEffect(() => {
+    if (!poId || !products) return;
+    supabase.from('purchase_orders').select('*').eq('id', poId).maybeSingle().then(({ data }) => {
+      if (!data) return;
+      if (data.supplier_id) setSup(data.supplier_id);
+      setItems(data.items.map((i) => { const p = products.find((x) => x.id === i.product_id); return { pid: p?.id || '', name: p?.name || i.name, qty: String(i.qty), cost: i.cost != null ? String(i.cost) : p?.cost != null ? String(+p.cost) : '', gst: String(p ? +p.gst_rate : 5) }; }));
+    });
+  }, [poId, !!products]);
   useEffect(() => {
     fetchAll(() => supabase.from('products').select('*').eq('store_id', store.id).eq('active', true).order('name')).then(setProducts);
     supabase.from('suppliers').select('id,name').eq('store_id', store.id).order('name').then(({ data }) => setSups(data || []));
@@ -229,6 +246,7 @@ export function NewPurchase() {
   }
   // Photo of the supplier's bill -> items filled in (needs the read-bill function in Supabase)
   const [reading, setReading] = useState(false);
+  const addons = useAddons();
   async function readPhoto(e) {
     const file = e.target.files?.[0]; e.target.value = '';
     if (!file) return;
@@ -276,6 +294,7 @@ export function NewPurchase() {
       await supabase.from('expenses').insert({ store_id: store.id, spent_on: day, amount: +t.total.toFixed(2), category: 'Stock purchase', note: [sname, inv && 'invoice ' + inv].filter(Boolean).join(', ').slice(0, 120), paid_via: 'Cash', created_by: user.id, created_by_name: me?.name || '' })
         .then(({ error: e2 }) => e2 && toast('Purchase saved, but it couldn\'t go in the cash book: ' + friendly(e2)));
     }
+    if (poId) await supabase.from('purchase_orders').update({ status: 'received', purchase_id: id }).eq('id', poId);
     setBusy(false);
     toast('Purchase saved and stock added');
     nav(`/stock/purchase/${id}`, { replace: true });
@@ -324,7 +343,7 @@ export function NewPurchase() {
           </select>
           <button className="btn ghost fixed" onClick={() => setScan(true)}>Scan</button>
         </div>
-        <label className="btn ghost" style={{ cursor: 'pointer' }}>{reading ? 'Reading the bill…' : 'Fill from a photo of the bill'}<input type="file" accept="image/*" capture="environment" onChange={readPhoto} disabled={reading} style={{ display: 'none' }} /></label>
+        {addons.has('photo_bills') && <label className="btn ghost" style={{ cursor: 'pointer' }}>{reading ? 'Reading the bill…' : 'Fill from a photo of the bill'}<input type="file" accept="image/*" capture="environment" onChange={readPhoto} disabled={reading} style={{ display: 'none' }} /></label>}
         <p className="small mut" style={{ margin: 0 }}>Enter the cost of one unit including GST, as on the supplier's bill.</p>
       </section>
       <div style={{ display: 'grid', gap: 4 }}>

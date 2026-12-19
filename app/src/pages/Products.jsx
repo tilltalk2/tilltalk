@@ -3,8 +3,9 @@ import { supabase, friendly } from '../lib/supabase.js';
 import { toast } from '../lib/session.jsx';
 import { inr, GST_RATES } from '../lib/format.js';
 import Scanner from '../lib/Scanner.jsx';
+import { useAddons } from '../lib/addons.jsx';
 
-const blank = { name: '', price: '', cost: '', gst: '5', hsn: '', barcode: '', unit: '', track: false, stock: '', low: '', group: '', variant: '', loose: false, online: true, multi: false, sizes: '', colours: '' };
+const blank = { name: '', price: '', cost: '', gst: '5', hsn: '', barcode: '', unit: '', track: false, stock: '', low: '', group: '', variant: '', loose: false, online: true, multi: false, sizes: '', colours: '', ws: '', wm: '', serial: false, sup: '', rq: '' };
 const fmt = (n) => (n == null ? '' : String(+n));
 
 // Products and prices, with barcode, HSN and stock tracking (Settings).
@@ -29,6 +30,7 @@ export default function Products({ storeId }) {
         <button className="btn ghost" onClick={() => setEdit('new')}>Add product</button>
       </div>
       {list.length > 8 && <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search products" aria-label="Search products" />}
+      <BulkPrice shown={shown} onDone={load} filtered={!!ql} />
       <div className="list">
         {shown.map((p) => (
           <button className="item" key={p.id} onClick={() => setEdit(p)} style={{ textAlign: 'left', width: '100%', background: 'none', border: 0, color: 'inherit', font: 'inherit' }}>
@@ -50,10 +52,14 @@ export default function Products({ storeId }) {
 }
 
 function ProductForm({ storeId, p, onDone, onRemove, onClose, all }) {
+  const addons = useAddons();
+  const [sups, setSups] = useState([]);
+  useEffect(() => { supabase.from('suppliers').select('id,name').eq('store_id', storeId).order('name').then(({ data }) => setSups(data || [])); }, [storeId]);
   const [f, setF] = useState(p ? {
     name: p.name, price: fmt(p.price), cost: fmt(p.cost), gst: String(+p.gst_rate), hsn: p.hsn || '', barcode: p.barcode || '', unit: p.unit || '',
     track: p.stock != null, stock: fmt(p.stock), low: fmt(p.low_at),
     group: p.group_name || '', variant: p.variant || '', loose: !!p.loose, online: p.online !== false,
+    ws: fmt(p.wholesale_price), wm: p.warranty_months ? String(p.warranty_months) : '', serial: !!p.track_serial, sup: p.supplier_id || '', rq: fmt(p.reorder_qty),
   } : blank);
   const [scan, setScan] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -71,7 +77,9 @@ function ProductForm({ storeId, p, onDone, onRemove, onClose, all }) {
       stock: f.track ? +f.stock || 0 : null, low_at: f.track && f.low !== '' ? +f.low : null,
     };
     if (p && p.stock != null && f.track && +f.stock === +p.stock) delete row.stock;   // unchanged: don't overwrite sales made meanwhile
-    Object.assign(row, { group_name: f.group.trim(), variant: f.variant.trim(), loose: f.loose, online: f.online });
+    Object.assign(row, { group_name: f.group.trim(), variant: f.variant.trim(), loose: f.loose, online: f.online,
+      wholesale_price: f.ws === '' ? null : +f.ws, warranty_months: f.wm ? Math.min(120, Math.max(1, Math.round(+f.wm))) : null, track_serial: f.serial,
+      supplier_id: f.sup || null, reorder_qty: f.rq === '' ? null : +f.rq });
     if (f.loose && !row.unit) row.unit = 'kg';
     // New product in sizes and/or colours: one product per combination, grouped together
     if (!p && f.multi) {
@@ -125,6 +133,13 @@ function ProductForm({ storeId, p, onDone, onRemove, onClose, all }) {
         <label className="sw"><input type="checkbox" checked={f.loose} onChange={set('loose')} /> Sold loose by weight or length (price is per kg, litre or metre)</label>
         {f.loose && !f.track && <label>Unit<select value={f.unit || 'kg'} onChange={set('unit')}><option>kg</option><option>g</option><option>l</option><option>ml</option><option>m</option></select></label>}
         <label className="sw"><input type="checkbox" checked={f.online} onChange={set('online')} /> Show on my online shop page</label>
+        <div className="grid2">
+          {addons.has('wholesale') && <label>Wholesale price (₹)<input value={f.ws} onChange={set('ws')} type="number" step="0.01" min="0" inputMode="decimal" placeholder="Optional" /></label>}
+          {addons.has('warranty') && <label>Warranty (months)<input value={f.wm} onChange={set('wm')} type="number" min="1" max="120" inputMode="numeric" placeholder="None" /></label>}
+          <label>Supplier<select value={f.sup} onChange={set('sup')}><option value="">None</option>{sups.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+          {f.track && <label>Usual order quantity<input value={f.rq} onChange={set('rq')} type="number" step="any" min="0" inputMode="decimal" placeholder="For the reorder list" /></label>}
+        </div>
+        {addons.has('warranty') && <label className="sw"><input type="checkbox" checked={f.serial} onChange={set('serial')} /> Ask for serial / IMEI when selling</label>}
         <label className="sw">
           <input type="checkbox" checked={f.track} onChange={set('track')} /> Keep count of stock
         </label>
@@ -143,5 +158,36 @@ function ProductForm({ storeId, p, onDone, onRemove, onClose, all }) {
         {scan && <Scanner onCode={(c) => setF((x) => ({ ...x, barcode: c }))} onClose={() => setScan(false)} />}
       </form>
     </div>
+  );
+}
+
+// Raise or lower prices of all shown products by a percentage.
+function BulkPrice({ shown, onDone, filtered }) {
+  const [open, setOpen] = useState(false);
+  const [pct, setPct] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!shown.length) return null;
+  if (!open) return <button className="chip" style={{ justifySelf: 'start' }} onClick={() => setOpen(true)}>Change prices {filtered ? `of these ${shown.length}` : 'of all'}</button>;
+  async function go(e) {
+    e.preventDefault();
+    const k = 1 + (+pct || 0) / 100;
+    if (!(+pct) || k <= 0) return;
+    if (!confirm(`${+pct > 0 ? 'Raise' : 'Lower'} the price of ${shown.length} products by ${Math.abs(+pct)}%?`)) return;
+    setBusy(true);
+    let fail = 0;
+    for (const p of shown) {
+      const { error } = await supabase.from('products').update({ price: Math.round(+p.price * k), ...(p.wholesale_price != null ? { wholesale_price: Math.round(+p.wholesale_price * k) } : {}) }).eq('id', p.id);
+      if (error) fail++;
+    }
+    setBusy(false); setOpen(false); setPct('');
+    toast(`${shown.length - fail} prices changed${fail ? `, ${fail} failed` : ''}`); onDone();
+  }
+  return (
+    <form className="row" onSubmit={go} style={{ gap: 8, alignItems: 'center' }}>
+      <input value={pct} onChange={(e) => setPct(e.target.value)} type="number" step="0.5" inputMode="decimal" placeholder="e.g. 5 or -10" aria-label="Change prices by percent" style={{ width: 130 }} />
+      <span className="small mut">% for {shown.length} products (rounded to the rupee)</span>
+      <button className="btn ghost fixed" disabled={busy}>{busy ? 'Saving…' : 'Apply'}</button>
+      <button type="button" className="chip" onClick={() => setOpen(false)}>Close</button>
+    </form>
   );
 }

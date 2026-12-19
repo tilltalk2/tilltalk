@@ -32,7 +32,13 @@ import Tables from './pages/Tables.jsx';
 import Appointments from './pages/Appointments.jsx';
 import Expiring from './pages/Expiring.jsx';
 import School from './pages/School.jsx';
-import { Shop, Book, Feedback } from './pages/Public.jsx';
+import { Shop, Book, Feedback, MyAccount } from './pages/Public.jsx';
+import Labels from './pages/Labels.jsx';
+import Reorder from './pages/Reorder.jsx';
+import ProductImport from './pages/ProductImport.jsx';
+import Deliveries from './pages/Deliveries.jsx';
+import Salary from './pages/Salary.jsx';
+import Warranty from './pages/Warranty.jsx';
 import OfflineBar from './lib/OfflineBar.jsx';
 import { LANGS, langChosen, setLang } from './lib/i18n.js';
 import { useState, lazy, Suspense } from 'react';
@@ -61,6 +67,7 @@ export default function App() {
   const nav = useNavigate();
   if (location.pathname === '/pay') return <Pay />;
   if (location.pathname === '/fb') return <Feedback />;
+  if (location.pathname === '/me') return <MyAccount />;
   if (location.pathname.startsWith('/shop/')) return <Shop />;
   if (location.pathname.startsWith('/book/')) return <Book />;
   if (s.loading) return <div className="center"><p className="mut">Loading TillTalk…</p></div>;
@@ -177,6 +184,12 @@ export default function App() {
           <Route path="/appointments" element={<Appointments />} />
           <Route path="/expiring" element={<Expiring />} />
           <Route path="/school" element={<School />} />
+          <Route path="/labels" element={s.can('settings') ? <Labels /> : <Navigate to="/" />} />
+          <Route path="/reorder" element={<Reorder />} />
+          <Route path="/products/import" element={s.can('settings') ? <ProductImport /> : <Navigate to="/" />} />
+          <Route path="/deliveries" element={<Deliveries />} />
+          <Route path="/salary" element={s.role === 'owner' ? <Salary /> : <Navigate to="/" />} />
+          <Route path="/warranty" element={<Warranty />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </main>

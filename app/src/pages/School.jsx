@@ -5,9 +5,11 @@ import { useSession, toast } from '../lib/session.jsx';
 import { inr } from '../lib/format.js';
 import { fetchAll } from '../lib/data.js';
 import { Back, Loading } from '../lib/ui.jsx';
+import { Locked } from '../lib/addons.jsx';
 
 // Schools and coaching classes: students (by parent's mobile) and fees as credit bills.
-export default function School() {
+export default function School() { return <Locked id="school"><SchoolInner /></Locked>; }
+function SchoolInner() {
   const { store } = useSession();
   const [cust, setCust] = useState(null);
   const [cls, setCls] = useState('');

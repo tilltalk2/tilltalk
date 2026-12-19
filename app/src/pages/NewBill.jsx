@@ -10,6 +10,7 @@ import Scanner from '../lib/Scanner.jsx';
 import { GoldItem } from './Packs.jsx';
 import { VariantPicker, WeightDialog, unitOf, fmtQty } from '../lib/pickers.jsx';
 import { newRef, enqueue, isNetErr, saveProducts, loadProducts } from '../lib/offline.js';
+import { useAddons } from '../lib/addons.jsx';
 
 const r2 = (x) => Math.round(+x * 100) / 100;
 const isVoucher = (c) => /^GV[0-9A-F]{8}$/.test(c);
@@ -24,6 +25,10 @@ export default function NewBill() {
   const quoteMode = !editId && qs.get('quote') === 'new';
   const quoteId = !editId && qs.get('quote') && qs.get('quote') !== 'new' ? qs.get('quote') : null;
   const [tabId, setTabId] = useState(!editId ? qs.get('tab') : null);
+  const deliveryId = !editId ? qs.get('delivery') : null;
+  const addons = useAddons();
+  const [ws, setWs] = useState(false);          // wholesale prices on this bill
+  const [serialFor, setSerialFor] = useState(null);   // product waiting for its serial number
   const [quote, setQuote] = useState(null);
   const [days, setDays] = useState('15');
   const [codeInfo, setCodeInfo] = useState(null);
@@ -73,7 +78,7 @@ export default function NewBill() {
     if (!editId) return;
     supabase.from('bills').select('*, bill_items(*), customer:customers!bills_customer_id_fkey(name,phone)').eq('id', editId).single().then(({ data }) => {
       if (!data) return;
-      setCart(data.bill_items.map((i) => ({ pid: i.product_id || undefined, name: i.name, price: +i.price, qty: +i.qty, gst_rate: +i.gst_rate, cost: i.cost, hsn: i.hsn })));
+      setCart(data.bill_items.map((i) => ({ pid: i.product_id || undefined, name: i.name, price: +i.price, qty: +i.qty, gst_rate: +i.gst_rate, cost: i.cost, hsn: i.hsn, serial: i.serial || '', warranty_months: i.warranty_months || undefined, custom: true })));
       setDisc(+data.discount ? String(+data.discount) : '');
       setMode(data.payment_mode);
       if (data.split) setSplit({ Cash: String(+data.split.Cash || ''), UPI: String(+data.split.UPI || ''), Card: String(+data.split.Card || '') });
@@ -91,6 +96,16 @@ export default function NewBill() {
       setPhone(data.customer_phone || ''); setName(data.customer_name || '');
     });
   }, [tabId]);
+
+  // Bill a home delivery order
+  useEffect(() => {
+    if (!deliveryId) return;
+    supabase.from('deliveries').select('*').eq('id', deliveryId).maybeSingle().then(({ data }) => {
+      if (!data) return;
+      setCart(data.items.map((i) => ({ pid: i.product_id || undefined, name: i.name, price: +i.price, qty: +i.qty, gst_rate: +(i.gst_rate ?? 5) })));
+      setPhone(data.phone); setName(data.name);
+    });
+  }, [deliveryId]);
 
   // Bill an order: one line for the order, advance noted
   useEffect(() => {
@@ -132,7 +147,7 @@ export default function NewBill() {
     const p = tenDigits(phone);
     if (p.length !== 10) { setFound(null); return; }
     let live = true;
-    supabase.from('customers').select('id,name,points,consent_at,opted_out,wallet,credit_limit').eq('store_id', store.id).eq('phone', p).maybeSingle().then(async ({ data }) => {
+    supabase.from('customers').select('id,name,points,consent_at,opted_out,wallet,credit_limit,price_list').eq('store_id', store.id).eq('phone', p).maybeSingle().then(async ({ data }) => {
       if (!live) return;
       if (!data) { setFound({ isNew: true }); return; }
       const [{ data: st }, { data: cps }] = await Promise.all([
@@ -143,6 +158,7 @@ export default function NewBill() {
       const today = localDate();
       const member = (cps || []).filter((c) => !c.ends_on || c.ends_on >= today).sort((a, b) => b.discount_pct - a.discount_pct)[0] || null;
       setFound({ ...data, stats: st, member });
+      if (data.price_list === 'wholesale' && !editId) setWs(true);
       setName((n) => n || data.name);
     });
     return () => { live = false; };
@@ -199,13 +215,21 @@ export default function NewBill() {
   const owes = +found?.stats?.credit_due || 0;
   const overLimit = mode === 'Credit' && limit != null && limit !== '' && tenDigits(phone).length === 10 && owes + t.due > +limit + 0.005;
 
-  const lineFor = (p, qty = 1) => ({ pid: p.id, name: p.name, price: +p.price, qty, gst_rate: +p.gst_rate, cost: p.cost, hsn: p.hsn || '', unit: p.loose ? unitOf(p) : undefined, loose: p.loose || undefined });
+  const wsOn = ws && addons.has('wholesale');
+  const priceOf = (p) => (wsOn && p.wholesale_price != null ? +p.wholesale_price : +p.price);
+  useEffect(() => {
+    if (!products || editId) return;
+    setCart((c) => c.map((i) => { const p = i.pid && products.find((x) => x.id === i.pid); return p && !i.custom ? { ...i, price: priceOf(p) } : i; }));
+  }, [wsOn]);
+  const lineFor = (p, qty = 1) => ({ pid: p.id, name: p.name, price: priceOf(p), qty, gst_rate: +p.gst_rate, cost: p.cost, hsn: p.hsn || '', unit: p.loose ? unitOf(p) : undefined, loose: p.loose || undefined, warranty_months: addons.has('warranty') ? p.warranty_months || undefined : undefined });
   const addQty = (p, qty) => setCart((c) => {
     const ix = c.findIndex((i) => i.pid === p.id);
     if (ix >= 0) return c.map((i, k) => (k === ix ? { ...i, qty: Math.round((i.qty + qty) * 1000) / 1000 } : i));
     return [...c, lineFor(p, qty)];
   });
-  const add = (p) => (p.loose ? setWeigh({ p }) : addQty(p, 1));
+  const needSerial = (p) => p.track_serial && addons.has('warranty');
+  const add = (p) => (p.loose ? setWeigh({ p }) : needSerial(p) ? setSerialFor(p) : addQty(p, 1));
+  const addSerial = (p, serial) => setCart((c) => [...c, { ...lineFor(p, 1), serial }]);
   const tapGroup = (g) => setGroup(g);
   const bump = (k, by) => setCart((c) => c.map((i, j) => (j === k ? { ...i, qty: i.qty + by } : i)).filter((i) => i.qty > 0));
   const setLineQty = (k, q) => setCart((c) => c.map((i, j) => (j === k ? { ...i, qty: q } : i)).filter((i) => i.qty > 0));
@@ -215,6 +239,7 @@ export default function NewBill() {
     const p = byCode(c);
     if (!p) return { ok: false, text: `Not found: ${c}. Add this barcode to a product in Settings → Products.` };
     if (p.loose) { setScan(false); setWeigh({ p }); return { ok: true, text: `${p.name}: enter the weight` }; }
+    if (needSerial(p)) { setScan(false); setSerialFor(p); return { ok: true, text: `${p.name}: enter the serial number` }; }
     const have = cartRef.current.find((i) => i.pid === p.id)?.qty || 0;
     addQty(p, 1);
     return { ok: true, text: `✓ ${p.name}${p.variant ? ' ' + p.variant : ''} · ${inr(p.price)}${have ? ` (now ${have + 1})` : ''}` };
@@ -243,7 +268,7 @@ export default function NewBill() {
     e.preventDefault();
     const price = +custom.p;
     if (!custom.n.trim() || !(price >= 0)) return;
-    setCart((c) => [...c, { name: custom.n.trim(), price, qty: Math.max(0.001, +custom.q || 1), gst_rate: +custom.g }]);
+    setCart((c) => [...c, { name: custom.n.trim(), price, qty: Math.max(0.001, +custom.q || 1), gst_rate: +custom.g, custom: true }]);
     setCustom({ ...custom, n: '', p: '', q: '1' });
   }
   function addPkg(k) {
@@ -282,7 +307,7 @@ export default function NewBill() {
     if (needAsk && !approved) { setErr(`Discounts above ${cap}% need the owner's yes. Tap “Ask owner”.`); return; }
     if (overLimit && !manager) { setErr(`Credit limit is ${inr(limit)} and they already owe ${inr(owes)}. Take payment now, or ask the owner.`); return; }
     setBusy(true);
-    const items = cart.map(({ pid, name, price, qty, gst_rate, cost, hsn }) => ({ name, price, qty, gst_rate, cost: cost ?? '', product_id: pid || '', hsn: hsn || '' }));
+    const items = cart.map(({ pid, name, price, qty, gst_rate, cost, hsn, serial, warranty_months }) => ({ name, price, qty, gst_rate, cost: cost ?? '', product_id: pid || '', hsn: hsn || '', serial: serial || '', warranty_months: warranty_months || '' }));
     const splitArg = mode === 'Split' ? sp : null;
     if (editId) {
       const { error } = await supabase.rpc('edit_bill', { p_bill: editId, p_items: items, p_discount: t.d, p_mode: mode, p_customer_phone: p || null, p_customer_name: name || null, p_split: splitArg });
@@ -327,6 +352,7 @@ export default function NewBill() {
       if (e2) toast(friendly(e2));
     }
     if (tabId) await supabase.from('tabs').delete().eq('id', tabId);
+    if (deliveryId) await supabase.from('deliveries').update({ bill_id: bid }).eq('id', deliveryId);
     toast(`Bill #${data[0].bill_no} saved`);
     const qr = store.upi_id && ((mode === 'UPI' && t.due > 0) || (mode === 'Split' && sp.UPI > 0));
     nav(`/bill/${bid}${qr ? '?qr=1' : ''}`, { replace: true });
@@ -338,6 +364,7 @@ export default function NewBill() {
   return (
     <>
       {gold && <GoldItem store={store} onAdd={(it) => setCart((c) => [...c, it])} onClose={() => setGold(false)} />}
+      {serialFor && <SerialDialog p={serialFor} onAdd={(sn) => addSerial(serialFor, sn)} onClose={() => setSerialFor(null)} />}
       {group && <VariantPicker group={group.g} items={group.items} onPick={add} onClose={() => setGroup(null)} />}
       {weigh && <WeightDialog product={weigh.p} qty={weigh.k != null ? cart[weigh.k]?.qty : null}
         onDone={(q) => (weigh.k != null ? setLineQty(weigh.k, q) : addQty(weigh.p, q))} onClose={() => setWeigh(null)} />}
@@ -367,6 +394,9 @@ export default function NewBill() {
         {found.isNew ? tr("New customer: they'll be saved with this bill.")
           : `Returning customer · ${found.stats?.visits || 0} visits · spent ${inr(found.stats?.spent || 0)}${+found.stats?.credit_due ? ` · ${inr(found.stats.credit_due)} credit pending` : ''}${loy ? ` · ${found.points || 0} points` : ''}${+found.wallet > 0 ? ` · ${inr(found.wallet)} in wallet` : ''}`}
       </p>}
+      {addons.has('wholesale') && !quoteMode && (found?.price_list === 'wholesale' || manager) && products.some((p) => p.wholesale_price != null) && (
+        <label className="sw"><input type="checkbox" checked={ws} onChange={(e) => setWs(e.target.checked)} /> Wholesale prices{found?.price_list === 'wholesale' ? ' (wholesale customer)' : ''}</label>
+      )}
       {found?.member && !editId && (
         <div className="note" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ flex: 1 }}>Member: {found.member.name} · {+found.member.discount_pct}% off</span>
@@ -413,7 +443,7 @@ export default function NewBill() {
           const p = prodOf(i);
           return (
             <div className="line" key={k}>
-              <div><div>{i.name}</div><div className="small mut">{inr(i.price)}{i.loose ? `/${i.unit}` : ''} · GST {i.gst_rate}%{p && p.stock != null && i.qty > +p.stock && !editId ? ` · only ${fmtQty(p.stock)} in stock` : ''}</div></div>
+              <div><div>{i.name}</div><div className="small mut">{i.serial ? `SN ${i.serial} · ` : ''}{inr(i.price)}{i.loose ? `/${i.unit}` : ''} · GST {i.gst_rate}%{p && p.stock != null && i.qty > +p.stock && !editId ? ` · only ${fmtQty(p.stock)} in stock` : ''}</div></div>
               {i.loose
                 ? <button className="chip" onClick={() => setWeigh({ p: p || { ...i, unit: i.unit }, k })} aria-label="Change quantity">{fmtQty(i.qty)} {i.unit}</button>
                 : <div className="qty"><button onClick={() => bump(k, -1)} aria-label="One less">−</button><span>{fmtQty(i.qty)}</span><button onClick={() => bump(k, 1)} aria-label="One more" disabled={!!i.pkg}>+</button></div>}
@@ -484,5 +514,28 @@ export default function NewBill() {
         </div>
       </div>
     </>
+  );
+}
+
+// Serial / IMEI for each unit sold (one line per unit).
+function SerialDialog({ p, onAdd, onClose }) {
+  const [v, setV] = useState('');
+  const [n, setN] = useState(0);
+  function go(e) {
+    e.preventDefault();
+    const sn = v.trim().toUpperCase();
+    if (sn.length < 3) return;
+    onAdd(sn); setN(n + 1); setV('');
+  }
+  return (
+    <div className="modal" role="dialog" aria-modal="true" aria-label={`Serial number for ${p.name}`}>
+      <form className="card" onSubmit={go}>
+        <h3>{p.name}</h3>
+        <label>IMEI / serial number<input value={v} onChange={(e) => setV(e.target.value)} autoFocus autoComplete="off" maxLength={60} placeholder="Type or use a barcode scanner" /></label>
+        {p.warranty_months && <span className="small mut">Warranty: {p.warranty_months} months from today</span>}
+        {n > 0 && <span className="small" style={{ color: 'var(--good)' }}>{n} added. Enter the next one, or tap Done.</span>}
+        <div className="row"><button className="btn">Add</button><button type="button" className="btn ghost" onClick={onClose}>Done</button></div>
+      </form>
+    </div>
   );
 }

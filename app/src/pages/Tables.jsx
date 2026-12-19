@@ -4,11 +4,13 @@ import { supabase, friendly } from '../lib/supabase.js';
 import { useSession, toast } from '../lib/session.jsx';
 import { inr, tstr } from '../lib/format.js';
 import { Back, Loading } from '../lib/ui.jsx';
+import { Locked } from '../lib/addons.jsx';
 
 const keyOf = (i) => i.pid || i.name;
 
 // Restaurant: open tables, add items, send kitchen tickets (KOT), then bill.
-export default function Tables() {
+export default function Tables() { return <Locked id="tables"><TablesInner /></Locked>; }
+function TablesInner() {
   const { store } = useSession();
   const nav = useNavigate();
   const [list, setList] = useState(null);

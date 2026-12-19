@@ -5,6 +5,7 @@ import { useSession, toast } from '../lib/session.jsx';
 import { localDate } from '../lib/format.js';
 import { fetchAll } from '../lib/data.js';
 import { Back } from '../lib/ui.jsx';
+import { Locked } from '../lib/addons.jsx';
 
 function save(blob, name) {
   const url = URL.createObjectURL(blob);
@@ -21,7 +22,8 @@ const xml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const amt = (n) => (Math.round(n * 100) / 100).toFixed(2);
 
 // Owner: download everything as an Excel file, or sales as a Tally import file.
-export default function Backup() {
+export default function Backup() { return <><Back title="Backup and Tally" /><Locked id="backup"><BackupInner /></Locked></>; }
+function BackupInner() {
   const { store } = useSession();
   const [busy, setBusy] = useState('');
   const [from, setFrom] = useState(() => { const d = new Date(); d.setDate(1); return localDate(d); });
@@ -108,7 +110,6 @@ export default function Backup() {
 
   return (
     <>
-      <Back title="Backup and Tally" />
       <section className="card">
         <h3>Full backup (Excel)</h3>
         <p className="mut" style={{ margin: 0 }}>Every bill, item, customer, product, purchase, expense, return, wallet entry and voucher, one sheet each. Keep a copy every month in Google Drive or email it to yourself.</p>

@@ -9,6 +9,7 @@ import { UpiQr, logManual } from './BillView.jsx';
 import { Measurements, Prescriptions } from './Packs.jsx';
 import { Link } from 'react-router-dom';
 import { tstr, localDate } from '../lib/format.js';
+import { useAddons } from '../lib/addons.jsx';
 
 export default function CustomerView() {
   const { id } = useParams();
@@ -20,6 +21,7 @@ export default function CustomerView() {
   const [qr, setQr] = useState(false);
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
+  const addons = useAddons();
 
   async function load() {
     const [{ data: cu }, { data: st }, { data: bills }] = await Promise.all([
@@ -29,7 +31,7 @@ export default function CustomerView() {
     ]);
     if (!cu) { setC(false); return; }
     setC({ ...cu, s: st || {}, bills: (bills || []).map((b) => ({ ...b, customer: { name: cu.name } })) });
-    setF({ name: cu.name, phone: cu.phone, bm: cu.birth_month || '', bd: cu.birth_day || '', opted_out: cu.opted_out, sms_only: cu.sms_only, gstin: cu.gstin || '' });
+    setF({ name: cu.name, phone: cu.phone, bm: cu.birth_month || '', bd: cu.birth_day || '', opted_out: cu.opted_out, sms_only: cu.sms_only, gstin: cu.gstin || '', address: cu.address || '', ws: cu.price_list === 'wholesale' });
     setMsg(`Hi ${cu.name.split(' ')[0]}, `);
   }
   useEffect(() => { load(); }, [id]);
@@ -45,6 +47,7 @@ export default function CustomerView() {
     if (gstin && !/^[0-9A-Z]{15}$/.test(gstin)) { toast('A GSTIN has 15 letters and digits.'); return; }
     const { error } = await supabase.from('customers').update({
       name: f.name.trim(), phone, gstin, birth_month: f.bm ? +f.bm : null, birth_day: f.bd ? +f.bd : null, opted_out: f.opted_out, sms_only: f.sms_only,
+      address: f.address.trim().slice(0, 300), ...(can('settings') ? { price_list: f.ws ? 'wholesale' : 'retail' } : {}),
     }).eq('id', c.id);
     if (error) toast(friendly(error)); else { toast('Saved'); load(); }
   }
@@ -71,6 +74,7 @@ export default function CustomerView() {
       <CustPackages c={c} />
       <div className="row">
         <Link className="btn ghost" to={`/print/khata/${c.id}`}>Account statement (khata)</Link>
+        <a className="btn ghost" target="_blank" rel="noopener" href={waLink(c.phone, `Hi ${c.name.split(' ')[0]}, see your bills, points and dues at ${store.name} any time here: ${location.origin}/me?c=${c.id}&k=${c.access_token}`)}>Send their account link</a>
         {can('settings') && <CreditLimit c={c} onSaved={load} />}
       </div>
       {(+c.prev_visits > 0 || +c.prev_spend > 0) && <p className="small mut" style={{ margin: 0 }}>Includes history from before TillTalk: {inr(c.prev_spend)}{+c.prev_visits > 0 ? ` over ${c.prev_visits} visits` : ''}.</p>}
@@ -89,7 +93,9 @@ export default function CustomerView() {
           <label>Birthday month<select value={f.bm} onChange={(e) => setF({ ...f, bm: e.target.value })}><option value="">—</option>{MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select></label>
           <label>Birthday day<input value={f.bd} onChange={(e) => setF({ ...f, bd: e.target.value })} type="number" min="1" max="31" inputMode="numeric" /></label>
           <label>GSTIN (businesses only)<input value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value })} maxLength={15} placeholder="Optional" autoComplete="off" /></label>
+          <label>Address<input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} maxLength={300} placeholder="For delivery and invoices" /></label>
         </div>
+        {can('settings') && addons.has('wholesale') && <label className="sw"><input type="checkbox" checked={f.ws} onChange={(e) => setF({ ...f, ws: e.target.checked })} /> Wholesale customer (gets wholesale prices)</label>}
         <label className="sw"><input type="checkbox" checked={f.opted_out} onChange={(e) => setF({ ...f, opted_out: e.target.checked })} /> Opted out of offers and reminders</label>
         <label className="sw"><input type="checkbox" checked={f.sms_only} onChange={(e) => setF({ ...f, sms_only: e.target.checked })} /> Not on WhatsApp: send messages by SMS</label>
         <button className="btn ghost">Save changes</button>

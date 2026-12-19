@@ -10,7 +10,7 @@ import { Back, Confirm, Loading, Icon } from '../lib/ui.jsx';
 export function billText(b, store) {
   const W = billWords(store.settings?.msg_lang);
   let t = `*${store.name}*\n${W('Bill')} #${b.bill_no} · ${dstr(b.created_at)}\n${b.customer ? W('Customer') + ': ' + b.customer.name + (b.customer.gstin ? ' · GSTIN ' + b.customer.gstin : '') + '\n' : ''}\n`;
-  for (const i of b.bill_items) t += `${i.name} x${+i.qty} = ${inr(i.price * i.qty)}\n`;
+  for (const i of b.bill_items) t += `${i.name} x${+i.qty} = ${inr(i.price * i.qty)}${i.serial ? ` (SN ${i.serial})` : ''}${i.warranty_months ? ` · ${i.warranty_months} months warranty` : ''}\n`;
   if (+b.discount) t += `${W('Discount')}: -${inr(b.discount)}\n`;
   t += `\n*${W('Total')}: ${inr(b.total)}* (${modeText(b)}${b.payment_mode === 'Credit' && !b.paid_at ? ', ' + W('pending') : ''})\n${W('Includes GST')} ${inr(b.gst_total)}${store.gstin ? ' · GSTIN ' + store.gstin : ''}\n`;
   if (b.payment_mode === 'UPI' && b.upi_confirmed_at) t += `Paid by UPI ✓\n`;
@@ -24,6 +24,7 @@ export function billText(b, store) {
   if (b.customer && store.settings?.loyalty?.on && !b.cancelled_at) t += `${b.points_earned ? `${W('Points earned')}: ${b.points_earned} · ` : ''}${W('Your points')}: ${b.customer.points ?? 0}\n`;
   if (b.customer?.ref_code && store.settings?.referral?.on && !b.cancelled_at) t += `\nRefer a friend: share your code *${b.customer.ref_code}*. They get ${inr(store.settings.referral.new_discount || 0)} off their first bill${store.settings.referral.referrer_points ? ` and you get ${store.settings.referral.referrer_points} points` : ''}.\n`;
   if (b.pay_token && !b.cancelled_at && !store.settings?.feedback_off) t += `\nHow did we do? Rate us: ${location.origin}/fb?b=${b.id}&k=${b.pay_token}\n`;
+  if (b.customer?.access_token && !b.cancelled_at) t += `Your bills, points and dues: ${location.origin}/me?c=${b.customer.id}&k=${b.customer.access_token}\n`;
   if (store.settings?.bill_terms) t += `\n${store.settings.bill_terms}\n`;
   return t + '\nThank you for shopping with us!';
 }
@@ -82,7 +83,7 @@ export default function BillView() {
   const [ret, setRet] = useState(false);
   const [pr, setPr] = useState(false);
   const load = () => {
-    supabase.from('bills').select('*, bill_items(*), customer:customers!bills_customer_id_fkey(id,name,phone,gstin,points,ref_code), offer:campaigns(name,code)').eq('id', id).single().then(({ data }) => setB(data || false));
+    supabase.from('bills').select('*, bill_items(*), customer:customers!bills_customer_id_fkey(id,name,phone,gstin,points,ref_code,access_token), offer:campaigns(name,code)').eq('id', id).single().then(({ data }) => setB(data || false));
     supabase.from('returns').select('*, return_items(*)').eq('bill_id', id).order('created_at').then(({ data }) => setRets(data || []));
   };
   useEffect(() => { load(); }, [id]);
@@ -118,7 +119,7 @@ export default function BillView() {
         <hr />
         <div className="r"><span>{dstr(b.created_at)}, {tstr(b.created_at)}</span><span>{b.customer?.name || 'Walk-in'}</span></div>
         <hr />
-        {b.bill_items.map((i) => <div className="r" key={i.id}><span>{i.name} × {+i.qty}</span><span>{inr(i.price * i.qty)}</span></div>)}
+        {b.bill_items.map((i) => <div className="r" key={i.id}><span>{i.name} × {+i.qty}{i.serial ? <><br /><span className="small">SN {i.serial}{i.warranty_months ? ` · warranty ${i.warranty_months} months` : ''}</span></> : i.warranty_months ? <><br /><span className="small">Warranty {i.warranty_months} months</span></> : null}</span><span>{inr(i.price * i.qty)}</span></div>)}
         <hr />
         {+b.discount > 0 && <div className="r"><span>{tr('Discount')}</span><span>−{inr(b.discount)}</span></div>}
         <div className="r"><span>{tr('GST included')}</span><span>{inr(b.gst_total)}</span></div>

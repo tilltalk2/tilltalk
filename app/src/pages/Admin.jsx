@@ -17,6 +17,7 @@ export default function Admin() {
   const [q, setQ] = useState('');
   const [ask, setAsk] = useState(null);
   const [pw, setPw] = useState(null);
+  const [add, setAdd] = useState(null);
   async function resetOwner(x) {
     try { const r = await staffFn({ action: 'admin_reset_owner', store_id: x.id }); setPw({ name: x.name, phone: x.phone, pw: r.password }); }
     catch (er) { toast(er.message); }
@@ -98,6 +99,8 @@ export default function Admin() {
     )}
 
     <Payments stores={stores} plans={plans} onDone={load} />
+    <AddonPrices plans={plans} onSaved={load} />
+    {add && <StoreAddons x={add} onClose={() => { setAdd(null); load(); }} />}
 
     <section style={{ display: 'grid', gap: 8 }}>
       <div className="row" style={{ alignItems: 'center' }}>
@@ -111,7 +114,7 @@ export default function Admin() {
             const u = usage[x.id];
             return (
               <tr key={x.id}>
-                <td data-l="Store"><b>{x.name}</b><div className="small mut">{x.owner_name} · {x.type}{x.city ? ' · ' + x.city : ''} · {x.phone}<br />since {dstr(x.created_at)}{x.gstin ? ' · GSTIN ' + x.gstin : ''}{x.paid_until ? ` · paid until ${dstr(x.paid_until)}` : ''}<br />Code {x.ref_code}{x.referred_by ? ` · referred by ${stores.find((y) => y.id === x.referred_by)?.name || 'a shop'}` : ''}{stores.filter((y) => y.referred_by === x.id).length ? ` · referred ${stores.filter((y) => y.referred_by === x.id).length}` : ''}</div><button className="chip" style={{ marginTop: 6 }} onClick={() => resetOwner(x)}>Reset owner password</button></td>
+                <td data-l="Store"><b>{x.name}</b><div className="small mut">{x.owner_name} · {x.type}{x.city ? ' · ' + x.city : ''} · {x.phone}<br />since {dstr(x.created_at)}{x.gstin ? ' · GSTIN ' + x.gstin : ''}{x.paid_until ? ` · paid until ${dstr(x.paid_until)}` : ''}<br />Code {x.ref_code}{x.referred_by ? ` · referred by ${stores.find((y) => y.id === x.referred_by)?.name || 'a shop'}` : ''}{stores.filter((y) => y.referred_by === x.id).length ? ` · referred ${stores.filter((y) => y.referred_by === x.id).length}` : ''}</div><button className="chip" style={{ marginTop: 6 }} onClick={() => resetOwner(x)}>Reset owner password</button> <button className="chip" style={{ marginTop: 6 }} onClick={() => setAdd(x)}>Add-ons{+x.addon_discount_pct ? ` (${+x.addon_discount_pct}% off)` : ''}</button></td>
                 <td data-l="Plan"><select value={x.plan_id} onChange={(e) => setPlan(x.id, e.target.value, null)} aria-label={`Plan for ${x.name}`}>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></td>
                 <td data-l="Status">
                   <select value={x.status} onChange={(e) => setPlan(x.id, null, e.target.value)} aria-label={`Status for ${x.name}`}>{['pending', 'trial', 'active', 'suspended'].map((t) => <option key={t} value={t}>{t === 'pending' ? 'waiting' : t}</option>)}</select>
@@ -251,12 +254,101 @@ function Payments({ stores, plans, onDone }) {
       <span className="small mut">Shop owners see a QR for this UPI ID in Settings → Plan, pay, and send the UPI reference. Check the money arrived in your bank app, then confirm here.</span>
       {list.map((x) => (
         <div className="bx" key={x.id} style={{ color: 'var(--ink)', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ flex: 1 }}>{name(x.store_id)} · {plans.find((p) => p.id === x.plan_id)?.name} · {x.months === 12 ? '1 year' : '1 month'} · <b>{inr(x.amount)}</b><br /><span className="small mut">UTR {x.utr} · {dstr(x.created_at)}</span></span>
+          <span style={{ flex: 1 }}>{name(x.store_id)} · {x.addon_id ? `Add-on: ${x.addon_id}` : plans.find((p) => p.id === x.plan_id)?.name} · {x.months === 12 ? '1 year' : '1 month'} · <b>{inr(x.amount)}</b><br /><span className="small mut">UTR {x.utr} · {dstr(x.created_at)}</span></span>
           {x.status === 'submitted'
             ? <><button className="chip" onClick={() => decide(x, true)}>Money received</button><button className="chip" onClick={() => decide(x, false)}>Not received</button></>
             : <span className={'tag ' + (x.status === 'confirmed' ? 'ok' : 'due')}>{x.status}</span>}
         </div>
       ))}
     </section>
+  );
+}
+
+// Add-on prices, and which plans include each one.
+function AddonPrices({ plans, onSaved }) {
+  const [list, setList] = useState(null);
+  const load = () => supabase.from('addons').select('*').order('sort').then(({ data }) => setList(data || []));
+  useEffect(() => { load(); }, []);
+  async function price(a, v) {
+    const { error } = await supabase.from('addons').update({ price: Math.max(0, +v || 0) }).eq('id', a.id);
+    if (error) toast(friendly(error)); else { toast('Saved'); load(); }
+  }
+  async function inPlan(p, id, on) {
+    const next = on ? [...new Set([...(p.addons || []), id])] : (p.addons || []).filter((x) => x !== id);
+    const { error } = await supabase.from('plans').update({ addons: next }).eq('id', p.id);
+    if (error) toast(friendly(error)); else { toast('Saved'); onSaved(); }
+  }
+  if (!list) return null;
+  const paid = plans.filter((p) => +p.price > 0);
+  return (
+    <section className="card">
+      <h3>Add-ons and prices</h3>
+      <span className="small mut">Price per month (yearly = 10 months). ₹0 makes it free for every shop. Tick a plan to include the add-on in it.</span>
+      <div className="scroll"><table className="t">
+        <thead><tr><th>Add-on</th><th>₹/month</th>{paid.map((p) => <th key={p.id}>{p.name}</th>)}</tr></thead>
+        <tbody>{list.map((a) => (
+          <tr key={a.id}>
+            <td>{a.name}</td>
+            <td><input aria-label={`Price of ${a.name}`} type="number" min="0" defaultValue={+a.price} style={{ width: 80 }} onBlur={(e) => +e.target.value !== +a.price && price(a, e.target.value)} /></td>
+            {paid.map((p) => <td key={p.id}><input type="checkbox" aria-label={`${a.name} included in ${p.name}`} checked={(p.addons || []).includes(a.id)} onChange={(e) => inPlan(p, a.id, e.target.checked)} /></td>)}
+          </tr>
+        ))}</tbody>
+      </table></div>
+    </section>
+  );
+}
+
+// One shop: discount on all add-ons, special prices, switch add-ons on or off.
+function StoreAddons({ x, onClose }) {
+  const [d, setD] = useState(null);
+  const [disc, setDisc] = useState(String(+x.addon_discount_pct || 0));
+  const load = () => Promise.all([
+    supabase.from('addons').select('*').order('sort'),
+    supabase.from('store_addons').select('*').eq('store_id', x.id),
+    supabase.from('store_addon_prices').select('*').eq('store_id', x.id),
+  ]).then(([a, s, p]) => setD({ list: a.data || [], own: s.data || [], prices: p.data || [] }));
+  useEffect(() => { load(); }, [x.id]);
+  async function saveDisc() {
+    const { error } = await supabase.from('stores').update({ addon_discount_pct: Math.min(100, Math.max(0, +disc || 0)) }).eq('id', x.id);
+    if (error) toast(friendly(error)); else toast('Discount saved');
+  }
+  async function special(a, v) {
+    const { error } = v === '' ? await supabase.from('store_addon_prices').delete().eq('store_id', x.id).eq('addon_id', a.id)
+      : await supabase.from('store_addon_prices').upsert({ store_id: x.id, addon_id: a.id, price: Math.max(0, +v) });
+    if (error) toast(friendly(error)); else { toast('Saved'); load(); }
+  }
+  async function turn(a, until) {
+    const { error } = until === 'off' ? await supabase.from('store_addons').delete().eq('store_id', x.id).eq('addon_id', a.id)
+      : await supabase.from('store_addons').upsert({ store_id: x.id, addon_id: a.id, until: until || null, note: 'Given by TillTalk' });
+    if (error) toast(friendly(error)); else { toast('Saved'); load(); }
+  }
+  const in30 = () => { const t = new Date(); t.setDate(t.getDate() + 30); return t.toISOString().slice(0, 10); };
+  return (
+    <div className="modal" role="dialog" aria-modal="true" aria-label={`Add-ons for ${x.name}`}>
+      <div className="card" style={{ maxHeight: '90vh', overflowY: 'auto' }}>
+        <h3>Add-ons · {x.name}</h3>
+        <div className="row" style={{ gap: 8, alignItems: 'end' }}>
+          <label style={{ flex: 1 }}>Discount on all add-ons (%)<input type="number" min="0" max="100" value={disc} onChange={(e) => setDisc(e.target.value)} /></label>
+          <button className="btn ghost fixed" onClick={saveDisc}>Save</button>
+        </div>
+        {!d ? <Loading /> : d.list.map((a) => {
+          const own = d.own.find((o) => o.addon_id === a.id), sp = d.prices.find((o) => o.addon_id === a.id);
+          const on = own && (!own.until || own.until >= new Date().toISOString().slice(0, 10));
+          return (
+            <div key={a.id} style={{ borderTop: '1px solid var(--line)', paddingTop: 8, display: 'grid', gap: 6 }}>
+              <div className="row" style={{ alignItems: 'baseline' }}><b style={{ flex: 1 }}>{a.name}</b><span className={'tag ' + (on ? 'ok' : '')}>{on ? (own.until ? `on till ${dstr(own.until)}` : 'on, no end') : 'off'}</span></div>
+              <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span className="small mut">List ₹{+a.price} · special ₹</span>
+                <input aria-label={`Special price of ${a.name}`} type="number" min="0" defaultValue={sp ? +sp.price : ''} placeholder="—" style={{ width: 80 }} onBlur={(e) => (e.target.value === '' ? !!sp : !sp || +e.target.value !== +sp.price) && special(a, e.target.value)} />
+                <button className="chip" onClick={() => turn(a, in30())}>On 30 days</button>
+                <button className="chip" onClick={() => turn(a, null)}>On, no end</button>
+                {own && <button className="chip" onClick={() => turn(a, 'off')}>Off</button>}
+              </div>
+            </div>
+          );
+        })}
+        <button className="btn ghost" onClick={onClose}>Close</button>
+      </div>
+    </div>
   );
 }

@@ -8,6 +8,7 @@ import { useSession, toast } from '../lib/session.jsx';
 import { inr, STORE_TYPES, GST_RATES } from '../lib/format.js';
 import Staff from './Staff.jsx';
 import { BillSettings, Controls, PublicPages, ReferShop, Packages, PayPlan } from './SettingsMore.jsx';
+import { AddonsCard } from '../lib/addons.jsx';
 
 export default function Settings() {
   const s = useSession();
@@ -18,6 +19,7 @@ export default function Settings() {
       <Account />
       <Language store={store} canStore={s.can('settings')} onSaved={s.refresh} />
       {s.can('plan') && <Plan />}
+      {s.can('settings') && <AddonsCard />}
       {s.can('staff') && <Staff />}
       {s.can('settings') && <Profile store={store} owner={s.role === 'owner'} onSaved={s.refresh} />}
       {s.can('settings') && <PackSettings store={store} onSaved={s.refresh} />}

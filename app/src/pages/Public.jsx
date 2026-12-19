@@ -169,3 +169,39 @@ export function Feedback() {
     </Page>
   );
 }
+
+// /me?c=<customer>&k=<secret> — a customer's own page: bills, dues, points, wallet, warranty.
+export function MyAccount() {
+  const p = new URLSearchParams(location.search);
+  const [a, setA] = useState(undefined);
+  useEffect(() => { supabase.rpc('my_account', { p_cust: p.get('c'), p_token: p.get('k') }).then(({ data }) => setA(data || null)); }, []);
+  if (a === undefined) return <Page><p className="mut">Loading…</p></Page>;
+  if (!a) return <Page><h2>Link not valid</h2><p className="mut">Please ask the shop for a new link.</p><Foot /></Page>;
+  const dt = (t) => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  return (
+    <Page>
+      <Head s={{ name: a.store, logo: a.logo, city: a.city }} />
+      <h3 style={{ margin: 0 }}>Hi {a.name.split(' ')[0]}</h3>
+      <div className="kpis">
+        {+a.due > 0 && <div className="kpi hot"><span className="small mut">To pay</span><b>{inr(a.due)}</b></div>}
+        {a.loyalty && <div className="kpi"><span className="small mut">Points</span><b>{a.points}</b>{+a.point_value > 0 && <span className="small mut">worth {inr(a.points * a.point_value)}</span>}</div>}
+        {+a.wallet > 0 && <div className="kpi"><span className="small mut">Wallet</span><b>{inr(a.wallet)}</b></div>}
+      </div>
+      {a.ref_code && <p className="note">Your referral code: <b>{a.ref_code}</b>. Share it with friends for a reward.</p>}
+      {a.packages.length > 0 && <section className="card"><h3>Your packages</h3>{a.packages.map((x, k) => <div key={k} className="small">{x.name}{x.visits_left != null ? ` · ${x.visits_left} visits left` : ''}{x.ends_on ? ` · till ${dt(x.ends_on)}` : ''}</div>)}</section>}
+      {a.warranty.length > 0 && <section className="card"><h3>Warranty</h3>{a.warranty.map((x, k) => <div key={k} className="small">{x.name}{x.serial ? ` (${x.serial})` : ''} · {new Date(x.until) >= new Date() ? `till ${dt(x.until)}` : `ended ${dt(x.until)}`}</div>)}</section>}
+      <section style={{ display: 'grid', gap: 8 }}>
+        <h3 style={{ margin: 0 }}>Your bills</h3>
+        {a.bills.map((b) => (
+          <div className="item" key={b.id} style={{ cursor: 'default', alignItems: 'flex-start' }}>
+            <div className="grow">#{b.no} · {dt(b.at)}<div className="small mut">{b.items}</div></div>
+            <div style={{ textAlign: 'right' }}><b>{inr(b.total)}</b>{+b.due > 0 && <div>{a.upi && b.k ? <a className="chip" href={`/pay?b=${b.id}&k=${b.k}`}>Pay {inr(b.due)}</a> : <span className="tag due">{inr(b.due)} due</span>}</div>}</div>
+          </div>
+        ))}
+        {!a.bills.length && <p className="empty">No bills yet.</p>}
+      </section>
+      <a className="btn ghost" href={waLink(a.phone, 'Hi')} target="_blank" rel="noopener">Message the shop</a>
+      <Foot />
+    </Page>
+  );
+}
