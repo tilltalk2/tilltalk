@@ -38,7 +38,7 @@ async def main():
         ok(await has('Stock') and await has('GST report'), 'home shows Stock and GST report')
 
         print('Products')
-        await pg.goto(BASE + '/settings'); await has('Products and prices')
+        await pg.goto(BASE + '/settings/products'); await has('Products and prices')
         await pg.get_by_role('button', name='Add product').click()
         d = pg.get_by_role('dialog', name='Add product')
         await d.get_by_label('Name').fill(TEA); await d.get_by_label('Price incl. GST (₹)').fill('120')

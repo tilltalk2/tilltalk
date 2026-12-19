@@ -33,8 +33,8 @@ async def main():
         await pg.wait_for_selector('nav.tabs', timeout=20000)
 
         print('Trade tools')
-        await pg.goto(BASE + '/settings'); await has('Tools for your trade')
-        sec = pg.locator('form', has_text='Tools for your trade')
+        await pg.goto(BASE + '/settings/trades'); await has('Measurements')
+        sec = pg.locator('.secpage form').first
         for name in ['Measurements', 'Eye prescriptions', 'Gold and jewellery']:
             cb = sec.locator('label.sw', has_text=name).locator('input')
             if not await cb.is_checked(): await cb.check()
@@ -104,7 +104,7 @@ async def main():
         ok(await has('₹99'), 'offline bill shows in recent bills')
 
         print('Languages')
-        await pg.goto(BASE + '/settings'); await has('Language')
+        await pg.goto(BASE + '/settings/account'); await has('Language')
         await pg.get_by_label('Language of WhatsApp bills').select_option('hi'); await has('Saved')
         await pg.get_by_label('App language on this phone').select_option('ta')
         await pg.wait_for_timeout(3000); await pg.wait_for_selector('nav.tabs')
@@ -118,7 +118,7 @@ async def main():
         txt = urllib.parse.unquote(href.split('text=')[1])
         ok('कुल' in txt and 'बिल #' in txt, 'WhatsApp bill written in Hindi')
         await shot('tamil')
-        await pg.goto(BASE + '/settings'); await pg.wait_for_timeout(1500)
+        await pg.goto(BASE + '/settings/account'); await pg.wait_for_timeout(1500)
         await pg.locator('select').filter(has=pg.locator('option[value=ta]')).first.select_option('en')
         await pg.wait_for_timeout(3000); await pg.wait_for_selector('nav.tabs')
         await pg.get_by_label('Language of WhatsApp bills').select_option('en'); await has('Saved')

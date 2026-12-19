@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+import { Link, Navigate, useParams } from 'react-router-dom';
+import { Tiles, C } from '../lib/tiles.jsx';
 import { logOut } from '../lib/session.jsx';
 import Products from './Products.jsx';
 import { PackSettings } from './Packs.jsx';
@@ -11,29 +12,70 @@ import Staff from './Staff.jsx';
 import { BillSettings, Controls, PublicPages, ReferShop, Packages, PayPlan, CounterQr } from './SettingsMore.jsx';
 import { AddonsCard } from '../lib/addons.jsx';
 
+// Settings: a grid of sections; each opens on its own page (/settings/<section>).
+const SECTIONS = (s) => {
+  const st = s.store, own = s.role === 'owner', mgr = s.can('settings');
+  return [
+    { id: 'account', icon: '👤', label: 'My account', sub: 'Password, language', color: C.blue, show: true },
+    { id: 'shop', icon: '🏪', label: 'Store profile', sub: st.upi_id ? 'UPI, GSTIN' : 'Add your UPI ID', color: C.pink, show: mgr, warn: !st.upi_id },
+    { id: 'products', icon: '📦', label: 'Products', sub: 'Prices, barcodes, stock', color: C.amber, show: mgr },
+    { id: 'staff', icon: '👥', label: 'Staff logins', sub: 'Add, reset, remove', color: C.violet, show: s.can('staff') },
+    { id: 'printing', icon: '🖨️', label: 'Bills and printing', sub: 'Logo, address, printer', color: C.teal, show: mgr },
+    { id: 'plan', icon: '⭐', label: 'Plan and add-ons', sub: s.plan?.name || '', color: C.amber, show: s.can('plan') || mgr },
+    { id: 'loyalty', icon: '🎁', label: 'Loyalty and referrals', sub: st.settings?.loyalty?.on ? 'Points on' : 'Points off', color: C.pink, show: own },
+    { id: 'controls', icon: '🛡️', label: 'Controls', sub: 'Discounts, credit, margins', color: C.red, show: own },
+    { id: 'trades', icon: '🧰', label: 'Tools for your trade', sub: `${(st.packs || []).length} on`, color: C.green, show: mgr },
+    { id: 'packages', icon: '🎟️', label: 'Memberships', sub: 'Packages and visits', color: C.violet, show: mgr },
+    { id: 'qr', icon: '📲', label: 'Counter QR', sub: 'Scan for your bill', color: C.blue, show: mgr },
+    { id: 'online', icon: '🌐', label: 'Online shop and booking', sub: st.settings?.catalogue_on || st.settings?.booking_on ? 'On' : 'Off', color: C.teal, show: mgr },
+    { id: 'refer', icon: '🤝', label: 'Refer a shop', sub: 'Earn a free month', color: C.green, show: own },
+    { id: 'help', icon: '❓', label: 'Help', sub: 'How-to guides', color: C.blue, show: true, to: '/help' },
+  ].filter((x) => x.show);
+};
+
 export default function Settings() {
   const s = useSession();
   const { store } = s;
+  const { section } = useParams();
+  const list = SECTIONS(s);
+  if (!section) {
+    return (
+      <>
+        <h2>Settings</h2>
+        <div className="shead">
+          <div className="av">{store.settings?.logo ? <img src={store.settings.logo} alt="" /> : (store.name || '?').slice(0, 1).toUpperCase()}</div>
+          <div style={{ flex: 1 }}><b style={{ fontSize: 17 }}>{store.name}</b><div className="small mut">{s.me?.name || ''} · {s.role === 'owner' ? 'Owner' : s.role === 'manager' ? 'Manager' : 'Cashier'}{s.plan ? ` · ${s.plan.name} plan` : ''}</div></div>
+        </div>
+        <Tiles items={list.map((x) => ({ to: x.to || `/settings/${x.id}`, icon: x.icon, label: x.label, sub: x.sub, color: x.color, badge: x.warn ? '!' : null, warn: x.warn }))} />
+        <p className="small mut" style={{ margin: 0 }}><Link to="/setup-sheet">Shop setup sheet</Link> · <a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a></p>
+        <button className="btn ghost" onClick={logOut}>Log out</button>
+      </>
+    );
+  }
+  const x = list.find((y) => y.id === section);
+  if (!x) return <Navigate to="/settings" replace />;
+  const body = {
+    account: <><Account /><Language store={store} canStore={s.can('settings')} onSaved={s.refresh} /><button className="btn ghost" onClick={logOut}>Log out</button></>,
+    shop: <Profile store={store} owner={s.role === 'owner'} onSaved={s.refresh} />,
+    products: <Products storeId={store.id} />,
+    staff: <Staff />,
+    printing: <BillSettings store={store} onSaved={s.refresh} />,
+    plan: <>{s.can('plan') && <Plan />}{s.can('settings') && <AddonsCard />}</>,
+    loyalty: <Loyalty store={store} onSaved={s.refresh} />,
+    controls: <Controls store={store} onSaved={s.refresh} />,
+    trades: <PackSettings store={store} onSaved={s.refresh} />,
+    packages: <Packages store={store} />,
+    qr: <CounterQr store={store} />,
+    online: <PublicPages store={store} onSaved={s.refresh} />,
+    refer: <ReferShop store={store} />,
+  }[section];
   return (
     <>
-      <h2>Settings</h2>
-      <Account />
-      <Language store={store} canStore={s.can('settings')} onSaved={s.refresh} />
-      {s.can('plan') && <Plan />}
-      {s.can('settings') && <AddonsCard />}
-      {s.can('staff') && <Staff />}
-      {s.can('settings') && <Profile store={store} owner={s.role === 'owner'} onSaved={s.refresh} />}
-      {s.can('settings') && <PackSettings store={store} onSaved={s.refresh} />}
-      {s.role === 'owner' && <Loyalty store={store} onSaved={s.refresh} />}
-      {s.role === 'owner' && <Controls store={store} onSaved={s.refresh} />}
-      {s.can('settings') && <BillSettings store={store} onSaved={s.refresh} />}
-      {s.can('settings') && <Products storeId={store.id} />}
-      {s.can('settings') && <Packages store={store} />}
-      {s.can('settings') && <CounterQr store={store} />}
-      {s.can('settings') && <PublicPages store={store} onSaved={s.refresh} />}
-      {s.role === 'owner' && <ReferShop store={store} />}
-      <p className="small mut" style={{ margin: 0 }}><Link to="/help">Help and how-to guides</Link> · <Link to="/setup-sheet">Shop setup sheet</Link> · <a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a></p>
-      <button className="btn ghost" onClick={logOut}>Log out</button>
+      <div className="row" style={{ alignItems: 'center' }}>
+        <Link className="icon" to="/settings" aria-label="Back to settings" style={{ flex: '0 0 auto', fontSize: 22, textDecoration: 'none', color: 'var(--ink)' }}>←</Link>
+        <h2 style={{ flex: 1 }}><span aria-hidden="true">{x.icon}</span> {x.label}</h2>
+      </div>
+      <div className="secpage">{body}</div>
     </>
   );
 }

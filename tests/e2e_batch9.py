@@ -64,8 +64,8 @@ async def main():
         ok(await has('Low or no profit') and await has(f'B9 Margin {R}'), 'insights list low-profit items')
 
         print('Scan for your bill')
-        await pg.goto(BASE + '/settings'); await has('Scan for your bill')
-        card = pg.locator('section', has_text='“Scan for your bill” QR')
+        await pg.goto(BASE + '/settings/qr'); await has('Put this at the counter')
+        card = pg.locator('.secpage section').first
         if await card.get_by_role('button', name='Make my counter QR').count():
             await card.get_by_role('button', name='Make my counter QR').click()
         await card.get_by_role('button', name='Print the counter poster').click()

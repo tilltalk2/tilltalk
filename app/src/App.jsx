@@ -181,6 +181,7 @@ export default function App() {
           <Route path="/staff-report" element={s.can('settings') ? <StaffReport /> : <Navigate to="/" />} />
           <Route path="/gst" element={s.can('settings') ? <GstReport /> : <Navigate to="/" />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/settings/:section" element={<Settings />} />
           <Route path="/reminders" element={<Reminders />} />
           <Route path="/offers" element={<Offers />} />
           <Route path="/offers/:id" element={<OfferView />} />

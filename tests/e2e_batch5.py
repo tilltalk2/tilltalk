@@ -44,8 +44,8 @@ async def main():
         ok(await has('Quotes') and await has('Staff report'), 'home shows Quotes and Staff report')
 
         print('Settings')
-        await pg.goto(BASE + '/settings'); await has('Loyalty, referrals and reviews')
-        sec = pg.locator('form', has_text='Loyalty, referrals and reviews')
+        await pg.goto(BASE + '/settings/loyalty'); await has('Loyalty points')
+        sec = pg.locator('.secpage form').first
         if not await sec.get_by_label('Loyalty points').is_checked(): await sec.get_by_label('Loyalty points').check()
         await sec.get_by_label('1 point for every (₹)').fill('100'); await sec.get_by_label('Each point is worth (₹)').fill('1'); await sec.get_by_label('Points needed to redeem').fill('50')
         if not await sec.get_by_label('Referral rewards').is_checked(): await sec.get_by_label('Referral rewards').check()

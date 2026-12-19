@@ -6,6 +6,7 @@ import { useSession } from '../lib/session.jsx';
 import { inr, dstr, tstr, ago, startOfDay, MONTHS } from '../lib/format.js';
 import { Icon, Loading } from '../lib/ui.jsx';
 import { useAddons } from '../lib/addons.jsx';
+import { Tiles, C } from '../lib/tiles.jsx';
 
 export default function Home() {
   const { store, role, can, stores } = useSession();
@@ -59,20 +60,25 @@ export default function Home() {
 
   return (
     <>
-      <section>
-        <h2>{inr(today.total)} <span className="mut" style={{ fontWeight: 300, fontSize: 18 }}>{getLang() === 'en' ? <>today from {today.n} bill{today.n === 1 ? '' : 's'}</> : `${tr('Today')} · ${today.n} ${tr('bills')}`}</span></h2>
-      </section>
-      <div className="card">
-        <div className="bars" aria-label="Sales, last 14 days">
+      <div className="hero3">
+        <span className="small mut">{getLang() === 'en' ? 'Today' : tr('Today')} · {today.n} {getLang() === 'en' ? `bill${today.n === 1 ? '' : 's'}` : tr('bills')}</span>
+        <span className="big">{inr(today.total)}</span>
+        <div className="bars" aria-label="Sales, last 14 days" style={{ height: 90 }}>
           {days.map((x, i) => <div key={x.s} className={i === 13 ? 'today' : ''} style={{ height: `${Math.max(1, (x.v / mx) * 100)}%` }} title={`${dstr(x.s)}: ${inr(x.v)}`} />)}
         </div>
-        <div className="bx"><span>{dstr(days[0].s)}</span><span>{tr('Sales, last 14 days')}</span><span>{tr('Today')}</span></div>
+        <div className="bx small"><span>{dstr(days[0].s)}</span><span>{tr('Sales, last 14 days')}</span><span>{tr('Today')}</span></div>
       </div>
-      <div className="kpis">
-        <div className="kpi"><span className="small mut">{MONTHS[now.getMonth()]} so far</span><b>{inr(h.month)}</b></div>
-        <div className="kpi"><span className="small mut">{tr('Credit pending')}</span><b>{inr(creditDue)}</b></div>
-        {u && <div className="kpi"><span className="small mut">Offer messages this month</span><b>{u.mkt_used} / {u.mkt_included}</b></div>}
-        {u && <div className="kpi"><span className="small mut">Bill messages this month</span><b>{u.util_used} / {u.util_included}</b></div>}
+      <div className="quick">
+        <Link className="btn" to="/bill/new"><Icon.bill /> {tr('New bill')}</Link>
+        <Link className="btn ghost" to="/customers" aria-label={tr('Customers')}><Icon.cust /></Link>
+        <Link className="btn ghost" to="/reminders" aria-label={tr('Reminders')}>🔔</Link>
+      </div>
+      <div className="kpis2">
+        <Link className="kpi2" to={can('settings') ? '/insights' : '/'} style={{ '--tc': C.blue }}><span className="ic">📈</span><b>{inr(h.month)}</b><span>{MONTHS[now.getMonth()]} so far</span></Link>
+        <Link className="kpi2" to="/reminders" style={{ '--tc': C.amber }}><span className="ic">📒</span><b>{inr(creditDue)}</b><span>{tr('Credit pending')}</span></Link>
+        <Link className="kpi2" to="/stock" style={{ '--tc': d.low ? C.red : C.green }}><span className="ic">📦</span><b>{d.low || 0}</b><span>{d.low ? 'items running low' : 'stock is fine'}</span></Link>
+        {u ? <div className="kpi2" style={{ '--tc': C.violet }}><span className="ic">💬</span><b>{u.util_used + u.mkt_used}</b><span>messages this month</span></div>
+          : <Link className="kpi2" to="/offers" style={{ '--tc': C.violet }}><span className="ic">🎯</span><b>Offers</b><span>bring customers back</span></Link>}
       </div>
       {(() => { const w = h.upi_wait || { count: 0 }; return w.count > 0 && w.first && (
         <Link className="card" to={`/bill/${w.first.id}`} style={{ textDecoration: 'none', color: 'inherit', borderColor: 'var(--warn)' }}>
@@ -92,36 +98,50 @@ export default function Home() {
           <span className="small mut">A cashier is waiting at the counter. Tap to say yes or no.</span>
         </Link>
       )}
-      <Link className="btn" to="/bill/new"><Icon.bill /> {tr('New bill')}</Link>
       {role !== 'owner' && <Clock />}
-      <div className="tools">
-        {[
-          (store.packs || []).includes('tables') && ['/tables', 'Tables'],
-          (store.packs || []).includes('jobs') && ['/orders', tr('Orders') + (d.due ? ` (${d.due} due)` : '')],
-          ((store.packs || []).includes('appointments') || store.settings?.booking_on) && ['/appointments', 'Appointments'],
-          (store.packs || []).includes('school') && ['/school', 'Students and fees'],
-          (store.packs || []).includes('expiry') && ['/expiring', 'Expiring soon'],
-          ['/reminders', tr('Reminders')],
-          ['/offers', tr('Offers')],
-          ['/cash', tr('Cash book')],
-          ['/stock', tr('Stock') + (d.low ? ` (${d.low} low)` : '')],
-          ['/quotes', tr('Quotes')],
-          can('settings') && ['/staff-report', tr('Staff report')],
-          can('settings') && ['/gst', tr('GST report')],
-          can('settings') && ['/summary', 'Day summary'],
-          can('settings') && ['/insights', 'Insights'],
-          can('settings') && addons.has('pnl') && ['/pnl', 'Profit and loss'],
-          can('settings') && addons.has('upi_match') && ['/upi-match', 'Match UPI with bank'],
-          can('settings') && addons.has('transfers') && (stores || []).length > 1 && ['/transfers', 'Stock transfers'],
-          ['/vouchers', 'Gift vouchers'],
-          addons.has('delivery') && ['/deliveries', 'Home delivery'],
-          addons.has('warranty') && ['/warranty', 'Warranty lookup'],
-          role === 'owner' && addons.has('salary') && ['/salary', 'Staff salary'],
-          role === 'owner' && ['/backup', 'Backup and Tally'],
-          role === 'owner' && ['/alerts', tr('Alerts')],
-          role === 'owner' && ['/branches', tr('Branches')],
-        ].filter(Boolean).map(([to, l]) => <Link key={to} className="btn ghost" to={to}>{l}</Link>)}
-      </div>
+      {(() => {
+        const P = store.packs || [];
+        const groups = [
+          ['Sell', [
+            P.includes('tables') && { to: '/tables', icon: '🍽️', label: 'Tables', color: C.amber },
+            P.includes('jobs') && { to: '/orders', icon: '🧵', label: tr('Orders'), color: C.violet, badge: d.due || null, warn: true },
+            (P.includes('appointments') || store.settings?.booking_on) && { to: '/appointments', icon: '📅', label: 'Appointments', color: C.teal },
+            addons.has('delivery') && { to: '/deliveries', icon: '🛵', label: 'Home delivery', color: C.green },
+            { to: '/quotes', icon: '📝', label: tr('Quotes'), color: C.blue },
+            { to: '/vouchers', icon: '🎁', label: 'Gift vouchers', color: C.pink },
+          ]],
+          ['Customers', [
+            { to: '/reminders', icon: '🔔', label: tr('Reminders'), color: C.amber },
+            { to: '/offers', icon: '🎯', label: tr('Offers'), color: C.pink },
+            { to: '/customers', icon: '👥', label: tr('Customers'), color: C.blue },
+            P.includes('school') && { to: '/school', icon: '🎓', label: 'Students and fees', color: C.violet },
+            addons.has('warranty') && { to: '/warranty', icon: '🛡️', label: 'Warranty', color: C.teal },
+          ]],
+          ['Money', [
+            { to: '/cash', icon: '💵', label: tr('Cash book'), color: C.green },
+            can('settings') && { to: '/summary', icon: '🗓️', label: 'Day summary', color: C.blue },
+            can('settings') && addons.has('pnl') && { to: '/pnl', icon: '💹', label: 'Profit and loss', color: C.green },
+            can('settings') && addons.has('upi_match') && { to: '/upi-match', icon: '🏦', label: 'Match UPI', color: C.teal },
+            can('settings') && { to: '/gst', icon: '🧾', label: tr('GST report'), color: C.amber },
+            role === 'owner' && { to: '/backup', icon: '💾', label: 'Backup, Tally', color: C.violet },
+          ]],
+          ['Stock', [
+            { to: '/stock', icon: '📦', label: tr('Stock'), color: C.amber, badge: d.low || null, warn: true },
+            can('settings') && { to: '/reorder', icon: '🚚', label: 'Reorder', color: C.blue },
+            P.includes('expiry') && { to: '/expiring', icon: '⏳', label: 'Expiring', color: C.red },
+            can('settings') && addons.has('transfers') && (stores || []).length > 1 && { to: '/transfers', icon: '🔁', label: 'Transfers', color: C.teal },
+          ]],
+          ['Shop', [
+            can('settings') && { to: '/insights', icon: '📊', label: 'Insights', color: C.pink },
+            can('settings') && { to: '/staff-report', icon: '🧑‍💼', label: tr('Staff report'), color: C.violet },
+            role === 'owner' && addons.has('salary') && { to: '/salary', icon: '💰', label: 'Salary', color: C.green },
+            role === 'owner' && { to: '/alerts', icon: '🚨', label: tr('Alerts'), color: C.red, badge: d.alerts.length || null },
+            role === 'owner' && { to: '/branches', icon: '🏬', label: tr('Branches'), color: C.blue },
+            { to: '/settings', icon: '⚙️', label: tr('Settings'), color: C.teal },
+          ]],
+        ];
+        return groups.map(([g, items]) => items.some(Boolean) && <section key={g} style={{ display: 'grid', gap: 10 }}><h3 className="grouph">{g}</h3><Tiles items={items} /></section>);
+      })()}
       <section>
         <h3>{tr('Recent bills')}</h3>
         <div className="list">
@@ -200,9 +220,7 @@ function SetupList({ store, billed }) {
       <div className="row" style={{ alignItems: 'baseline' }}><b style={{ flex: 1 }}>Set up your shop · {done} of {items.length} done</b>
         <button className="chip fixed" onClick={() => { try { localStorage.setItem(key, '1'); } catch { /* ignore */ } setHide(true); }}>Hide</button></div>
       <div style={{ height: 6, background: 'var(--deep)', borderRadius: 4, overflow: 'hidden' }}><div style={{ width: `${(done / items.length) * 100}%`, height: '100%', background: 'var(--good)' }} /></div>
-      {items.map(([t, ok, to]) => ok
-        ? <span key={t} className="small mut">✓ {t}</span>
-        : <Link key={t} to={to} className="small" style={{ fontWeight: 600 }}>→ {t}</Link>)}
+      {items.filter((x) => !x[1]).map(([t, , to]) => <Link key={t} to={to} className="small" style={{ fontWeight: 600 }}>→ {t}</Link>)}
       <Link to="/help" className="small mut">How-to guides</Link>
     </div>
   );

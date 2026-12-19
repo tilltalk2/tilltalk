@@ -84,7 +84,7 @@ async def main():
         ok(len(get(f'tabs?store_id=eq.{S}&kind=eq.hold')) == 0, 'and is no longer on hold')
 
         print('Sizes and colours')
-        await pg.goto(BASE + '/settings'); await has('Products and prices')
+        await pg.goto(BASE + '/settings/products'); await has('Products and prices')
         await pg.get_by_role('button', name='Add product').click()
         dlg = pg.get_by_role('dialog', name='Add product'); await dlg.get_by_label('Name', exact=True).fill('B7 Kurta')
         await dlg.get_by_label('Price incl. GST (₹)').fill('899')
@@ -191,11 +191,11 @@ async def main():
         ok('<VOUCHER VCHTYPE="Sales"' in x and 'Output CGST' in x, 'Tally file has sales vouchers with GST')
 
         print('Online catalogue and booking')
-        await pg.goto(BASE + '/settings'); await has('Online shop page and booking')
+        await pg.goto(BASE + '/settings/online'); await has('Online catalogue')
         await pg.get_by_label(re.compile('Online catalogue')).check()
         await pg.get_by_label(re.compile('Appointment booking')).check()
         await pg.get_by_label('Services (comma separated)').fill('Haircut, Facial')
-        await pg.locator('form', has_text='Online shop page and booking').get_by_role('button', name='Save').click()
+        await pg.locator('.secpage form').first.get_by_role('button', name='Save').click()
         await has('Saved')
         slug = get(f'stores?id=eq.{S}&select=slug')[0]['slug']
         ok(bool(slug), f'the shop has a page address ({slug})')

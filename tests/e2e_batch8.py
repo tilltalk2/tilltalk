@@ -52,7 +52,7 @@ async def main():
         await pg.wait_for_selector('nav.tabs', timeout=20000)
 
         print('Add-ons')
-        await pg.goto(BASE + '/settings')
+        await pg.goto(BASE + '/settings/plan')
         ok(await has('Add-ons') and await has('Free trial till'), 'settings list add-ons, on free trial')
 
         print('Labels')
