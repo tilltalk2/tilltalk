@@ -410,6 +410,7 @@ function Website() {
   const saveStories = async (list) => { if (await save('site_stories', list)) setStories(list); };
   if (!stories) return <Loading />;
   return <>
+    <p className="small mut" style={{ margin: 0 }}>What visitors see on <a href="/" target="_blank" rel="noopener">the TillTalk website</a>.</p>
     <section className="card">
       <h3>WhatsApp chat button</h3>
       <span className="small mut">Shows as a green button on every part of the website. Leave empty to hide it.</span>
