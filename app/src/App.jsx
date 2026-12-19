@@ -134,6 +134,7 @@ export default function App() {
     return (
       <Routes>
         <Route path="/admin" element={s.isAdmin ? <Admin /> : <Navigate to="/" />} />
+        <Route path="/admin/:section" element={s.isAdmin ? <Admin /> : <Navigate to="/" />} />
         <Route path="*" element={s.isAdmin ? <Navigate to="/admin" /> : <Register finishing />} />
       </Routes>
     );
@@ -190,6 +191,7 @@ export default function App() {
           <Route path="/cash" element={<CashBook />} />
           <Route path="/alerts" element={s.role === 'owner' ? <Alerts /> : <Navigate to="/" />} />
           <Route path="/admin" element={s.isAdmin ? <Admin /> : <Navigate to="/" />} />
+        <Route path="/admin/:section" element={s.isAdmin ? <Admin /> : <Navigate to="/" />} />
           <Route path="/approvals" element={s.can('settings') ? <Approvals /> : <Navigate to="/" />} />
           <Route path="/summary" element={s.can('settings') ? <DaySummary /> : <Navigate to="/" />} />
           <Route path="/insights" element={s.can('settings') ? <Insights /> : <Navigate to="/" />} />

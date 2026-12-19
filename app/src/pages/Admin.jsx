@@ -4,6 +4,8 @@ import { supabase, friendly, staffFn } from '../lib/supabase.js';
 import { useSession, toast } from '../lib/session.jsx';
 import { inr, dstr } from '../lib/format.js';
 import { Loading, Confirm } from '../lib/ui.jsx';
+import { Link, useParams } from 'react-router-dom';
+import { Tiles, C } from '../lib/tiles.jsx';
 
 // Meta's India rates per delivered message before 18% GST (Jan 2026 rate card).
 // Your provider's fee is extra. Update these if Meta changes its prices.
@@ -18,6 +20,8 @@ export default function Admin() {
   const [ask, setAsk] = useState(null);
   const [pw, setPw] = useState(null);
   const [add, setAdd] = useState(null);
+  const [pays, setPays] = useState(0);
+  const { section } = useParams();
   async function resetOwner(x) {
     try { const r = await staffFn({ action: 'admin_reset_owner', store_id: x.id }); setPw({ name: x.name, phone: x.phone, pw: r.password }); }
     catch (er) { toast(er.message); }
@@ -29,6 +33,7 @@ export default function Admin() {
       supabase.from('plans').select('*').order('sort'),
     ]);
     setStores(st || []); setPlans(pl || []);
+    supabase.from('plan_payments').select('id', { count: 'exact', head: true }).eq('status', 'submitted').then(({ count }) => setPays(count || 0));
     const us = {};
     await Promise.all((st || []).map(async (x) => { const { data } = await supabase.rpc('store_usage', { p_store: x.id }); us[x.id] = data?.[0]; }));
     setUsage(us);
@@ -55,21 +60,47 @@ export default function Admin() {
   const shown = stores.filter((x) => !ql || [x.name, x.city, x.phone, x.owner_name, x.type].join(' ').toLowerCase().includes(ql));
   const planName = (id) => plans.find((p) => p.id === id)?.name || id;
 
+  const sec = section || '';
+  const paysWaiting = pays;
+  const tiles = [
+    { to: '/admin/approvals', icon: '🆕', label: 'New shops', sub: waiting.length ? `${waiting.length} waiting` : 'None waiting', color: C.pink, badge: waiting.length || null, warn: true },
+    { to: '/admin/payments', icon: '💳', label: 'Payments', sub: paysWaiting ? `${paysWaiting} to confirm` : 'UPI ID, plan fees', color: C.green, badge: paysWaiting || null, warn: true },
+    { to: '/admin/stores', icon: '🏪', label: 'Stores', sub: `${stores.length} shops`, color: C.blue },
+    { to: '/admin/requests', icon: '⬆️', label: 'Plan requests', sub: reqs.length ? `${reqs.length} waiting` : 'None', color: C.amber, badge: reqs.length || null, warn: true },
+    { to: '/admin/addons', icon: '🧩', label: 'Add-on prices', sub: 'Prices, plan bundles', color: C.violet },
+    { to: '/admin/plans', icon: '⭐', label: 'Plans', sub: 'Prices and limits', color: C.amber },
+    { to: '/setup-sheet', icon: '📋', label: 'Setup sheet', sub: 'For shop visits', color: C.teal },
+    { to: '/help', icon: '❓', label: 'Help guide', sub: 'What shops see', color: C.blue },
+  ];
+  const TITLES = { approvals: ['🆕', 'New shops'], payments: ['💳', 'Payments'], stores: ['🏪', 'Stores'], requests: ['⬆️', 'Plan requests'], addons: ['🧩', 'Add-on prices'], plans: ['⭐', 'Plans'] };
+
   return wrap(s, <>
-    <div className="row" style={{ alignItems: 'center' }}>
-      <h2 style={{ flex: '1 1 auto' }}>TillTalk admin</h2>
-      {!s.store && <button className="btn ghost fixed" onClick={logOut}>Log out</button>}
-    </div>
-
-    <div className="kpis">
-      <div className="kpi hot"><span className="small mut">Due this month from active stores</span><b>{inr(due)}</b></div>
-      <div className="kpi"><span className="small mut">Your WhatsApp cost (est.)</span><b>{inr(Math.round(cost))}</b><span className="small mut">{mk} offer · {ut} bill messages</span></div>
-      <div className="kpi"><span className="small mut">Stores</span><b>{stores.length}</b><span className="small mut">{stores.filter((x) => x.status === 'active').length} active · {stores.filter((x) => x.status === 'trial').length} on trial · {waiting.length} waiting</span></div>
-      <div className="kpi"><span className="small mut">Customers across stores</span><b>{vals.reduce((a, u) => a + u.customers, 0).toLocaleString('en-IN')}</b><span className="small mut">{vals.reduce((a, u) => a + u.bills_month, 0)} bills this month</span></div>
-    </div>
-    <p className="small mut" style={{ margin: '-6px 0 0' }}>The cost estimate uses Meta's India rates of ₹{META.mkt} per offer message and ₹{META.util} per bill message, plus 18% GST. Your WhatsApp provider's fee is extra. Only automatic messages count; there are none until WhatsApp sending is switched on.</p>
-
-    {waiting.length > 0 && (
+    {!sec ? <>
+      <div className="row" style={{ alignItems: 'center' }}>
+        <h2 style={{ flex: '1 1 auto' }}>TillTalk admin</h2>
+        {!s.store && <button className="btn ghost fixed" onClick={logOut}>Log out</button>}
+      </div>
+      <div className="hero3">
+        <span className="small mut">Due this month from active shops</span>
+        <span className="big">{inr(due)}</span>
+        <span className="small mut">{stores.filter((x) => x.status === 'active').length} active · {stores.filter((x) => x.status === 'trial').length} on trial · {waiting.length} waiting · {stores.filter((x) => x.status === 'suspended').length} suspended</span>
+      </div>
+      <div className="kpis2">
+        <Link className="kpi2" to="/admin/stores" style={{ '--tc': C.blue }}><span className="ic">🏪</span><b>{stores.length}</b><span>shops</span></Link>
+        <div className="kpi2" style={{ '--tc': C.green }}><span className="ic">👥</span><b>{vals.reduce((a, u) => a + u.customers, 0).toLocaleString('en-IN')}</b><span>customers across shops</span></div>
+        <div className="kpi2" style={{ '--tc': C.amber }}><span className="ic">🧾</span><b>{vals.reduce((a, u) => a + u.bills_month, 0).toLocaleString('en-IN')}</b><span>bills this month</span></div>
+        <div className="kpi2" style={{ '--tc': C.violet }}><span className="ic">💬</span><b>{inr(Math.round(cost))}</b><span>WhatsApp cost (est.)</span></div>
+      </div>
+      <Tiles items={tiles} />
+    <p className="small mut" style={{ margin: 0 }}>The cost estimate uses Meta's India rates of ₹{META.mkt} per offer message and ₹{META.util} per bill message, plus 18% GST. Your WhatsApp provider's fee is extra. Only automatic messages count; there are none until WhatsApp sending is switched on.</p>
+    </> : <>
+      <div className="row" style={{ alignItems: 'center' }}>
+        <Link className="icon" to="/admin" aria-label="Back to admin" style={{ flex: '0 0 auto', fontSize: 22, textDecoration: 'none', color: 'var(--ink)' }}>←</Link>
+        <h2 style={{ flex: 1 }}><span aria-hidden="true">{TITLES[sec]?.[0]}</span> {TITLES[sec]?.[1] || 'Admin'}</h2>
+      </div>
+      <div className="secpage">
+      {sec === 'approvals' && (waiting.length ? null : <p className="empty">No shops waiting for approval.</p>)}
+    {sec === 'approvals' && waiting.length > 0 && (
       <section className="card" style={{ borderColor: 'var(--acc)' }}>
         <h3>New stores waiting for approval ({waiting.length})</h3>
         <p className="small mut" style={{ margin: 0 }}>They can log in but can't bill or add customers until you approve them.</p>
@@ -85,7 +116,7 @@ export default function Admin() {
         ))}
       </section>
     )}
-    {reqs.length > 0 && (
+    {sec === 'requests' && reqs.length > 0 && (
       <section className="card">
         <h3>Plan change requests</h3>
         {reqs.map((x) => (
@@ -97,12 +128,11 @@ export default function Admin() {
         ))}
       </section>
     )}
-
-    <p className="small mut" style={{ margin: 0 }}>Going to a shop? Print the <a href="/setup-sheet" target="_blank" rel="noopener">shop setup sheet</a>.</p>
-    <Payments stores={stores} plans={plans} onDone={load} />
-    <AddonPrices plans={plans} onSaved={load} />
-    {add && <StoreAddons x={add} onClose={() => { setAdd(null); load(); }} />}
-
+      {sec === 'requests' && !reqs.length && <p className="empty">No plan change requests.</p>}
+      {sec === 'payments' && <Payments stores={stores} plans={plans} onDone={load} />}
+      {sec === 'addons' && <AddonPrices plans={plans} onSaved={load} />}
+      {sec === 'plans' && <Plans plans={plans} onSaved={load} />}
+      {sec === 'stores' && <>
     <section style={{ display: 'grid', gap: 8 }}>
       <div className="row" style={{ alignItems: 'center' }}>
         <h3 style={{ flex: '1 1 auto' }}>Stores</h3>
@@ -135,8 +165,10 @@ export default function Admin() {
       {!shown.length && <p className="empty">No stores found.</p>}
       <p className="note">Waiting and suspended stores can log in but can't use TillTalk. Trial stores aren't counted in "Due this month".</p>
     </section>
-
-    <Plans plans={plans} onSaved={load} />
+      </>}
+      </div>
+    </>}
+    {add && <StoreAddons x={add} onClose={() => { setAdd(null); load(); }} />}
     {pw && (
       <div className="modal" role="dialog" aria-modal="true">
         <div className="card">
