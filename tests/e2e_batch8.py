@@ -46,7 +46,7 @@ async def main():
             await pg.wait_for_url(re.compile(r'/bill/[0-9a-f-]{36}$'), timeout=15000)
             return pg.url.split('/bill/')[1]
 
-        await pg.goto(BASE + '/')
+        await pg.goto(BASE + '/login')
         await pg.get_by_label('Mobile number').fill('9999900008'); await pg.get_by_label('Password').fill('testpass123')
         await pg.get_by_role('button', name='Log in').click()
         await pg.wait_for_selector('nav.tabs', timeout=20000)

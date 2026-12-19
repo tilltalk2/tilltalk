@@ -41,6 +41,7 @@ export default function Login() {
         <Link className="btn ghost" to="/register">{tr('Register a new store')}</Link>
         <select value={getLang()} onChange={(e) => setLang(e.target.value)} aria-label="Language">{LANGS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         <p className="small mut" style={{ margin: 0 }}>Staff log in with their own mobile number. Forgot your password? Store owners: contact TillTalk support. Staff: ask your store owner to reset it.</p>
+        <p className="small mut" style={{ margin: 0 }}><Link to="/help">Help</Link> · <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link></p>
       </form>
     </div>
   );

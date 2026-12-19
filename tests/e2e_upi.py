@@ -30,7 +30,7 @@ async def main():
             await pg.get_by_role('button', name=mode, exact=True).click()
             await pg.get_by_role('button', name='Save bill').click()
 
-        await pg.goto(BASE + '/')
+        await pg.goto(BASE + '/login')
         await pg.get_by_label('Mobile number').fill(OWNER); await pg.get_by_label('Password').fill('testpass123')
         await pg.get_by_role('button', name='Log in').click()
         await pg.wait_for_selector('nav.tabs', timeout=20000)

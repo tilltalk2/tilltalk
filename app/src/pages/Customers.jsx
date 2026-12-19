@@ -13,15 +13,16 @@ export default function Customers() {
   const [f, setF] = useState({ name: '', phone: '', bm: '', bd: '' });
   const [busy, setBusy] = useState(false);
 
-  async function load() {
-    const [{ data: cs }, { data: st }] = await Promise.all([
-      supabase.from('customers').select('id,name,phone,opted_out').eq('store_id', store.id).order('created_at', { ascending: false }).limit(2000),
-      supabase.from('customer_stats').select('*').eq('store_id', store.id).limit(2000),
-    ]);
-    const m = Object.fromEntries((st || []).map((s) => [s.customer_id, s]));
-    setRows((cs || []).map((c) => ({ ...c, s: m[c.id] || {} })).sort((a, b) => new Date(b.s.last_visit || 0) - new Date(a.s.last_visit || 0)));
+  const [total, setTotal] = useState(0);
+  const [more, setMore] = useState(false);
+  async function load(qq = q, append = false) {
+    const { data, error } = await supabase.rpc('customer_page', { p_store: store.id, p_q: qq.trim(), p_limit: 100, p_offset: append ? rows.length : 0 });
+    if (error) { toast(friendly(error)); setRows((r) => r || []); return; }
+    const got = (data.rows || []).map((c) => ({ ...c, s: { visits: c.visits, spent: c.spent, last_visit: c.last_visit, credit_due: c.credit_due } }));
+    setRows((r) => (append ? [...(r || []), ...got] : got)); setTotal(data.total); setMore(false);
   }
-  useEffect(() => { load(); }, [store.id]);
+  // search in the database as the owner types (for shops with thousands of customers)
+  useEffect(() => { const t = setTimeout(() => load(q), q ? 300 : 0); return () => clearTimeout(t); }, [q]);
 
   async function add(e) {
     e.preventDefault();
@@ -40,12 +41,11 @@ export default function Customers() {
   }
 
   if (!rows) return <Loading />;
-  const ql = q.toLowerCase();
-  const shown = rows.filter((c) => !ql || c.name.toLowerCase().includes(ql) || c.phone.includes(ql));
+  const shown = rows;
   return (
     <>
       <div className="row" style={{ alignItems: 'center' }}>
-        <h2 style={{ flex: 1 }}>{tr('Customers')} <span className="mut" style={{ fontWeight: 300, fontSize: 18 }}>{rows.length}</span></h2>
+        <h2 style={{ flex: 1 }}>{tr('Customers')} <span className="mut" style={{ fontWeight: 300, fontSize: 18 }}>{q ? `${total} found` : total}</span></h2>
         {can('settings') && <Link className="btn ghost" to="/customers/import">{tr('Import')}</Link>}
       </div>
       <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Search name or number')} aria-label="Search customers" />
@@ -60,6 +60,7 @@ export default function Customers() {
             <b>{inr(c.s.spent || 0)}</b>
           </Link>
         ))}
+        {rows.length < total && <button className="btn ghost" disabled={more} onClick={() => { setMore(true); load(q, true); }}>{more ? 'Loading…' : `Show more (${total - rows.length} more)`}</button>}
         {!shown.length && <p className="empty">{rows.length ? 'No customers found.' : can('settings') ? <>No customers yet. Tap Import to bring in your old customers from Excel or your phone's contacts.</> : 'No customers yet.'}</p>}
       </div>
       <form className="card" onSubmit={add}>

@@ -5,6 +5,9 @@ import { useSession } from './lib/session.jsx';
 import { Icon } from './lib/ui.jsx';
 import { supabase, mobileFromEmail } from './lib/supabase.js';
 import Login from './pages/Login.jsx';
+import Landing from './pages/Landing.jsx';
+import { Privacy, Terms } from './pages/Legal.jsx';
+import Help, { SetupSheet } from './pages/Help.jsx';
 import Register from './pages/Register.jsx';
 import Home from './pages/Home.jsx';
 import NewBill from './pages/NewBill.jsx';
@@ -71,6 +74,9 @@ export default function App() {
   if (location.pathname === '/pay') return <Pay />;
   if (location.pathname === '/fb') return <Feedback />;
   if (location.pathname === '/me') return <MyAccount />;
+  if (location.pathname === '/privacy') return <Privacy />;
+  if (location.pathname === '/terms') return <Terms />;
+  if (location.pathname === '/setup-sheet') return <SetupSheet />;
   if (location.pathname.startsWith('/join/')) return <Join />;
   if (location.pathname.startsWith('/shop/')) return <Shop />;
   if (location.pathname.startsWith('/book/')) return <Book />;
@@ -80,6 +86,10 @@ export default function App() {
     return (
       <Routes>
         <Route path="/register" element={<Register />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/help" element={<Help standalone />} />
+        {/* the installed app opens straight to login; a browser visitor sees the website */}
+        <Route path="/" element={window.matchMedia?.('(display-mode: standalone)').matches ? <Login /> : <Landing />} />
         <Route path="*" element={<Login />} />
       </Routes>
     );
@@ -194,6 +204,8 @@ export default function App() {
           <Route path="/deliveries" element={<Deliveries />} />
           <Route path="/salary" element={s.role === 'owner' ? <Salary /> : <Navigate to="/" />} />
           <Route path="/warranty" element={<Warranty />} />
+          <Route path="/help" element={<Help />} />
+          <Route path="/login" element={<Navigate to="/" />} />
           <Route path="/pnl" element={s.can('settings') ? <Pnl /> : <Navigate to="/" />} />
           <Route path="/transfers" element={s.can('settings') ? <Transfers /> : <Navigate to="/" />} />
           <Route path="/upi-match" element={s.can('settings') ? <UpiMatch /> : <Navigate to="/" />} />

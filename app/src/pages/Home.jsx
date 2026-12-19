@@ -29,17 +29,14 @@ export default function Home() {
   useEffect(() => {
     let live = true;
     (async () => {
-      const since = new Date(startOfDay() - 40 * 864e5).toISOString();
-      const [recent, credit, usage, alerts, due, stock] = await Promise.all([
-        supabase.from('bills').select('id,bill_no,total,advance,payment_mode,paid_at,cancelled_at,created_at,upi_confirmed_at,split,customer:customers!bills_customer_id_fkey(name)')
-          .eq('store_id', store.id).gte('created_at', since).order('created_at', { ascending: false }),
-        supabase.from('bills').select('total,advance').eq('store_id', store.id).eq('payment_mode', 'Credit').is('paid_at', null).is('cancelled_at', null),
+      const [sum, usage, alerts, due] = await Promise.all([
+        supabase.rpc('home_summary', { p_store: store.id }),
         supabase.rpc('store_usage', { p_store: store.id }),
-        role === 'owner' ? supabase.from('alerts').select('id,text').eq('store_id', store.id).is('read_at', null).order('created_at', { ascending: false }) : Promise.resolve({ data: [] }),
+        role === 'owner' ? supabase.from('alerts').select('id,text').eq('store_id', store.id).is('read_at', null).order('created_at', { ascending: false }).limit(50) : Promise.resolve({ data: [] }),
         (store.packs || []).includes('jobs') ? supabase.from('jobs').select('id', { count: 'exact', head: true }).eq('store_id', store.id).in('status', ['Received', 'In progress']).lte('due_on', new Date().toISOString().slice(0, 10)) : Promise.resolve({ count: 0 }),
-        supabase.from('products').select('stock,low_at').eq('store_id', store.id).eq('active', true).not('stock', 'is', null).not('low_at', 'is', null).limit(5000),
       ]);
-      if (live) setD({ bills: recent.data || [], credit: credit.data || [], usage: usage.data?.[0] || null, alerts: alerts.data || [], due: due.count || 0, low: (stock.data || []).filter((p) => +p.stock <= +p.low_at).length, error: recent.error });
+      const h = sum.data || {};
+      if (live) setD({ h, bills: h.recent || [], usage: usage.data?.[0] || null, alerts: alerts.data || [], due: due.count || 0, low: h.low || 0, error: sum.error });
     })();
     return () => { live = false; };
   }, [store.id]);
@@ -52,25 +49,18 @@ export default function Home() {
   );
   if (!d) return <Loading />;
   if (d.error) return <p className="err">Couldn't load your sales. Check your internet and refresh.</p>;
-  const ok = d.bills.filter((b) => !b.cancelled_at);
-  const t0 = startOfDay().getTime();
+  const h = d.h;
   const now = new Date();
-  const m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-  const sum = (a) => a.reduce((x, b) => x + Number(b.total), 0);
-  const today = ok.filter((b) => new Date(b.created_at) >= t0);
-  const month = ok.filter((b) => new Date(b.created_at) >= m0);
-  const days = [...Array(14)].map((_, i) => {
-    const s = t0 - (13 - i) * 864e5;
-    return { s, v: sum(ok.filter((b) => { const t = new Date(b.created_at).getTime(); return t >= s && t < s + 864e5; })) };
-  });
+  const today = { total: +h.today, n: h.today_bills };
+  const days = (h.days || []).map((v, i) => ({ s: startOfDay().getTime() - (13 - i) * 864e5, v: +v }));
   const mx = Math.max(1, ...days.map((x) => x.v));
-  const creditDue = d.credit.reduce((x, b) => x + Number(b.total) - Number(b.advance), 0);
+  const creditDue = +h.credit_due;
   const u = d.usage;
 
   return (
     <>
       <section>
-        <h2>{inr(sum(today))} <span className="mut" style={{ fontWeight: 300, fontSize: 18 }}>{getLang() === 'en' ? <>today from {today.length} bill{today.length === 1 ? '' : 's'}</> : `${tr('Today')} · ${today.length} ${tr('bills')}`}</span></h2>
+        <h2>{inr(today.total)} <span className="mut" style={{ fontWeight: 300, fontSize: 18 }}>{getLang() === 'en' ? <>today from {today.n} bill{today.n === 1 ? '' : 's'}</> : `${tr('Today')} · ${today.n} ${tr('bills')}`}</span></h2>
       </section>
       <div className="card">
         <div className="bars" aria-label="Sales, last 14 days">
@@ -79,15 +69,15 @@ export default function Home() {
         <div className="bx"><span>{dstr(days[0].s)}</span><span>{tr('Sales, last 14 days')}</span><span>{tr('Today')}</span></div>
       </div>
       <div className="kpis">
-        <div className="kpi"><span className="small mut">{MONTHS[now.getMonth()]} so far</span><b>{inr(sum(month))}</b></div>
+        <div className="kpi"><span className="small mut">{MONTHS[now.getMonth()]} so far</span><b>{inr(h.month)}</b></div>
         <div className="kpi"><span className="small mut">{tr('Credit pending')}</span><b>{inr(creditDue)}</b></div>
         {u && <div className="kpi"><span className="small mut">Offer messages this month</span><b>{u.mkt_used} / {u.mkt_included}</b></div>}
         {u && <div className="kpi"><span className="small mut">Bill messages this month</span><b>{u.util_used} / {u.util_included}</b></div>}
       </div>
-      {(() => { const w = ok.filter((b) => (b.payment_mode === 'UPI' || (b.payment_mode === 'Split' && +b.split?.UPI > 0)) && !b.upi_confirmed_at); return w.length > 0 && (
-        <Link className="card" to={`/bill/${w[0].id}`} style={{ textDecoration: 'none', color: 'inherit', borderColor: 'var(--warn)' }}>
-          <b style={{ color: 'var(--warn)' }}>{w.length} UPI bill{w.length === 1 ? '' : 's'} waiting for payment confirmation</b>
-          <span className="small mut">#{w[0].bill_no} · {inr(w[0].total)}. Tap to confirm once the money arrives.</span>
+      {(() => { const w = h.upi_wait || { count: 0 }; return w.count > 0 && w.first && (
+        <Link className="card" to={`/bill/${w.first.id}`} style={{ textDecoration: 'none', color: 'inherit', borderColor: 'var(--warn)' }}>
+          <b style={{ color: 'var(--warn)' }}>{w.count} UPI bill{w.count === 1 ? '' : 's'} waiting for payment confirmation</b>
+          <span className="small mut">#{w.first.bill_no} · {inr(w.first.total)}. Tap to confirm once the money arrives.</span>
         </Link>); })()}
       {d.alerts.length > 0 && (
         <Link className="card" to="/alerts" style={{ textDecoration: 'none', color: 'inherit', borderColor: 'var(--acc)' }}>
@@ -95,6 +85,7 @@ export default function Home() {
           <span className="small mut">{d.alerts[0].text}</span>
         </Link>
       )}
+      {role === 'owner' && <SetupList store={store} billed={(d.bills || []).length > 0} />}
       {asks > 0 && can('settings') && (
         <Link className="card" to="/approvals" style={{ textDecoration: 'none', color: 'inherit', borderColor: 'var(--warn)' }}>
           <b style={{ color: 'var(--warn)' }}>{asks} discount request{asks === 1 ? '' : 's'} waiting for you</b>
@@ -177,4 +168,42 @@ function Clock() {
   return open
     ? <button className="btn ghost" onClick={go} disabled={busy}>{tr('End my day')} ({tstr(open.in_at)})</button>
     : <button className="btn ghost" onClick={go} disabled={busy}>{tr('Start my day')}</button>;
+}
+
+// New shops: what's left to set up. Hidden once everything is done, or when dismissed.
+function SetupList({ store, billed }) {
+  const key = 'tt_setup_hide_' + store.id;
+  const [hide, setHide] = useState(() => { try { return localStorage.getItem(key) === '1'; } catch { return false; } });
+  const [c, setC] = useState(null);
+  useEffect(() => {
+    if (hide) return;
+    Promise.all([
+      supabase.from('products').select('id', { count: 'exact', head: true }).eq('store_id', store.id),
+      supabase.from('customers').select('id', { count: 'exact', head: true }).eq('store_id', store.id),
+      supabase.from('members').select('user_id', { count: 'exact', head: true }).eq('store_id', store.id),
+    ]).then(([p, cu, m]) => setC({ p: p.count || 0, cu: cu.count || 0, m: m.count || 0 }));
+  }, [store.id, hide]);
+  if (hide || !c) return null;
+  const items = [
+    ['Add your UPI ID', !!store.upi_id, '/settings'],
+    ['Add your products', c.p > 0, '/settings'],
+    ['Bring in your customers', c.cu > 0, '/customers/import'],
+    ['Make your first bill', billed, '/bill/new'],
+    ['Add your logo and address for printed bills', !!store.settings?.logo || !!store.settings?.address, '/settings'],
+    ['Put up the “scan for your bill” QR', !!store.slug, '/settings'],
+    ['Give your staff their own logins', c.m > 1, '/settings'],
+  ];
+  const done = items.filter((x) => x[1]).length;
+  if (done === items.length) return null;
+  return (
+    <div className="card">
+      <div className="row" style={{ alignItems: 'baseline' }}><b style={{ flex: 1 }}>Set up your shop · {done} of {items.length} done</b>
+        <button className="chip fixed" onClick={() => { try { localStorage.setItem(key, '1'); } catch { /* ignore */ } setHide(true); }}>Hide</button></div>
+      <div style={{ height: 6, background: 'var(--deep)', borderRadius: 4, overflow: 'hidden' }}><div style={{ width: `${(done / items.length) * 100}%`, height: '100%', background: 'var(--good)' }} /></div>
+      {items.map(([t, ok, to]) => ok
+        ? <span key={t} className="small mut">✓ {t}</span>
+        : <Link key={t} to={to} className="small" style={{ fontWeight: 600 }}>→ {t}</Link>)}
+      <Link to="/help" className="small mut">How-to guides</Link>
+    </div>
+  );
 }

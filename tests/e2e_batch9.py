@@ -46,7 +46,7 @@ async def main():
         async def has(text, t=12000, page=None):
             try: await (page or pg).wait_for_function('x => document.body.innerText.includes(x)', arg=text, timeout=t); return True
             except Exception: return False
-        await pg.goto(BASE + '/')
+        await pg.goto(BASE + '/login')
         await pg.get_by_label('Mobile number').fill('9999900008'); await pg.get_by_label('Password').fill('testpass123')
         await pg.get_by_role('button', name='Log in').click()
         await pg.wait_for_selector('nav.tabs', timeout=20000)

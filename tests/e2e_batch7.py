@@ -53,7 +53,7 @@ async def main():
             await pg.get_by_label('Item name').fill(name); await pg.get_by_label('Price incl. GST').fill(str(price))
             await pg.get_by_role('button', name='Add', exact=True).click()
 
-        await pg.goto(BASE + '/')
+        await pg.goto(BASE + '/login')
         await pg.get_by_label('Mobile number').fill('9999900008'); await pg.get_by_label('Password').fill('testpass123')
         await pg.get_by_role('button', name='Log in').click()
         await pg.wait_for_selector('nav.tabs', timeout=20000)

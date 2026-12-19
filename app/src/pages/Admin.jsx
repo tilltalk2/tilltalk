@@ -98,6 +98,7 @@ export default function Admin() {
       </section>
     )}
 
+    <p className="small mut" style={{ margin: 0 }}>Going to a shop? Print the <a href="/setup-sheet" target="_blank" rel="noopener">shop setup sheet</a>.</p>
     <Payments stores={stores} plans={plans} onDone={load} />
     <AddonPrices plans={plans} onSaved={load} />
     {add && <StoreAddons x={add} onClose={() => { setAdd(null); load(); }} />}

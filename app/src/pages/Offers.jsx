@@ -39,15 +39,6 @@ const FESTIVALS = {
   'Back to school': 'School reopens soon, {name}! Get everything at {store} with 10% off this week. Code {code}.',
 };
 
-function inAudience(k, c, s) {
-  if (c.opted_out || !c.phone || !c.consent_at) return false;   // offers only to customers who agreed
-  const last = s?.last_visit ? new Date(s.last_visit).getTime() : 0;
-  if (k === 'inactive') return !!last && Date.now() - last > 30 * DAY;
-  if (k === 'regular') return (s?.visits || 0) >= 3;
-  if (k === 'big') return +(s?.spent || 0) >= 2000;
-  if (k === 'bmonth') return c.birth_month === new Date().getMonth() + 1;
-  return true;
-}
 
 export default function Offers() {
   const { store, plan, user, can } = useSession();
@@ -60,20 +51,20 @@ export default function Offers() {
   useEffect(() => {
     supabase.from('campaigns').select('*, campaign_recipients(sent_at)').eq('store_id', store.id).order('created_at', { ascending: false })
       .then(({ data }) => setCamps(data || []));
-    if (can('offers')) Promise.all([
-      fetchAll(() => supabase.from('customers').select('id,phone,opted_out,birth_month,consent_at').eq('store_id', store.id).order('id')),
-      fetchAll(() => supabase.from('customer_stats').select('customer_id,visits,spent,last_visit').eq('store_id', store.id).order('customer_id')),
-    ]).then(([cs, st]) => { const m = Object.fromEntries(st.map((s) => [s.customer_id, s])); setPeople(cs.map((c) => ({ c, s: m[c.id] }))); });
+    // group sizes are counted in the database, so this stays fast with thousands of customers
+    if (can('offers')) supabase.rpc('audience', { p_store: store.id }).then(({ data }) => setPeople(data || { counts: {}, no_consent: 0 }));
   }, [store.id]);
 
-  const counts = useMemo(() => people && Object.fromEntries(Object.keys(AUD).map((k) => [k, people.filter((p) => inAudience(k, p.c, p.s)).length])), [people]);
+  const counts = people?.counts;
 
   if (plan && !plan.offers) return <><Back title="Offers" /><Upgrade what="Offer campaigns" /></>;
   if (!camps) return <><Back title="Offers" /><Loading /></>;
 
   async function create(e) {
     e.preventDefault();
-    const to = people.filter((p) => inAudience(f.aud, p.c, p.s)).map((p) => p.c.id);
+    const { data: aud, error: ae } = await supabase.rpc('audience', { p_store: store.id, p_aud: f.aud });
+    if (ae) { toast(friendly(ae)); return; }
+    const to = aud.ids || [];
     if (!to.length) { toast('No customers in that group yet'); return; }
     setBusy(true);
     const base = (f.name.toUpperCase().replace(/[^A-Z]/g, '') || 'OFFER').slice(0, 6);
@@ -105,7 +96,7 @@ export default function Offers() {
               {Object.entries(AUD).map(([k, l]) => <option key={k} value={k}>{l}{counts ? ` (${counts[k]})` : ''}</option>)}
             </select>
           </label>
-          {people && (() => { const n = people.filter((p) => !p.c.opted_out && !p.c.consent_at).length; return n > 0 && <p className="small mut" style={{ margin: 0 }}>Offers go only to customers who agreed to get them. {n} customer{n === 1 ? ' hasn\'t' : 's haven\'t'} agreed yet: tick “Agrees to offers on WhatsApp” on their next bill.</p>; })()}
+          {people && (() => { const n = people.no_consent || 0; return n > 0 && <p className="small mut" style={{ margin: 0 }}>Offers go only to customers who agreed to get them. {n} customer{n === 1 ? ' hasn\'t' : 's haven\'t'} agreed yet: tick “Agrees to offers on WhatsApp” on their next bill.</p>; })()}
           <div className="chips">{Object.keys(PRESETS).map((p) => <button type="button" key={p} className="chip" onClick={() => setF({ ...f, msg: PRESETS[p], name: f.name || p })}>{p}</button>)}</div>
           <details><summary className="small" style={{ cursor: 'pointer' }}>Festival offers</summary>
             <div className="chips" style={{ marginTop: 8 }}>{Object.keys(FESTIVALS).map((p) => <button type="button" key={p} className="chip" onClick={() => setF({ ...f, msg: FESTIVALS[p], name: p.split(' /')[0] + ' offer' })}>{p}</button>)}</div>

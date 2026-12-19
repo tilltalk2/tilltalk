@@ -37,7 +37,7 @@ async def main():
             if use_pts:
                 await pg.locator('label.sw', has_text=re.compile(r'Use \d+ points')).locator('input').check()
 
-        await pg.goto(BASE + '/')
+        await pg.goto(BASE + '/login')
         await pg.get_by_label('Mobile number').fill(OWNER); await pg.get_by_label('Password').fill('testpass123')
         await pg.get_by_role('button', name='Log in').click()
         await pg.wait_for_selector('nav.tabs', timeout=20000)

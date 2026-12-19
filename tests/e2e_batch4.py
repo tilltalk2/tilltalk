@@ -31,7 +31,7 @@ async def main():
         async def shot(n): await pg.screenshot(path=f'/tmp/e2e/b1-{n}.png', full_page=True)
         main_text = lambda: pg.locator('main').inner_text()
 
-        await pg.goto(BASE + '/')
+        await pg.goto(BASE + '/login')
         await pg.get_by_label('Mobile number').fill(OWNER); await pg.get_by_label('Password').fill('testpass123')
         await pg.get_by_role('button', name='Log in').click()
         await pg.wait_for_selector('nav.tabs', timeout=20000)

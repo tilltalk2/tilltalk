@@ -83,3 +83,26 @@ details summary{cursor:pointer;color:var(--mut)}
 .storepick{font:700 20px "Inter Tight",Inter,system-ui,sans-serif;background:transparent;border:0;color:var(--ink);padding:0;min-height:0;width:auto;max-width:100%;appearance:auto}
 .chip.on{border-color:var(--acc);color:var(--acc)}
 .offbar{background:var(--warn);color:#1a1020;padding:8px 14px;font-size:14px}.offbar>button{background:none;border:0;color:inherit;font:inherit;font-weight:600;padding:0;min-height:0;text-align:left;width:100%}.offbar .chip{background:#fff}
+/* Website, legal and help pages */
+.site,.legal{max-width:1080px;margin:0 auto;padding:0 18px 40px}
+.lhead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 0;flex-wrap:wrap}
+.lhead nav{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.lhead nav a:not(.chip){color:var(--ink);text-decoration:none;font-weight:500}
+.lhead .chip{text-decoration:none}
+.brand{font-family:'Inter Tight',Inter,sans-serif;font-weight:700;font-size:24px;color:var(--acc);text-decoration:none}
+.hero2{display:grid;grid-template-columns:1fr auto;gap:40px;align-items:center;padding:40px 0}
+.hero2 h1{font-size:clamp(36px,6vw,60px);margin:8px 0 16px}
+.eyebrow2{color:var(--acc);font-weight:600;letter-spacing:.1em;text-transform:uppercase;font-size:13px;margin:0}
+.lead2{font-size:19px;color:var(--mut);max-width:560px;margin:0 0 24px}
+.shot{border-radius:28px;border:8px solid #000;box-shadow:0 20px 50px rgba(0,0,0,.45);width:240px;height:auto;display:block}
+.shot.big{width:300px}
+.block{padding:36px 0;display:grid;gap:16px}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+.shots{display:flex;gap:18px;overflow-x:auto;padding-bottom:10px;scroll-snap-type:x mandatory}.shots figure{margin:0;scroll-snap-align:start;display:grid;gap:6px;flex:0 0 auto}
+.shots .shot{width:200px}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+.pgrid .best{border-color:var(--acc)}
+.ticks{margin:0;padding-left:18px;display:grid;gap:4px;color:var(--mut)}
+.cta{text-align:center;justify-items:center}.steps2{text-align:left;color:var(--mut);font-size:17px;display:grid;gap:6px}
+.foot{display:flex;flex-wrap:wrap;gap:18px;border-top:1px solid var(--line);padding-top:18px;color:var(--mut);font-size:14px}.foot a{color:var(--mut)}
+.legal article{max-width:760px;line-height:1.65}.legal h1{font-size:34px;margin:12px 0 4px}.legal h2{font-size:21px;margin:28px 0 8px}.legal li{margin:4px 0}
+@media (max-width:720px){.hero2{grid-template-columns:1fr}.shot.big{width:240px;justify-self:center}}

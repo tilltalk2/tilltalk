@@ -23,7 +23,7 @@ async def main():
         ctx = await b.new_context(viewport={'width': 390, 'height': 844}, permissions=['camera'])
         await ctx.add_init_script("try { if (!localStorage.getItem('tt_lang')) localStorage.setItem('tt_lang','en') } catch(e){}")
         pg = await ctx.new_page(); errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
-        await pg.goto(BASE + '/'); await pg.get_by_label('Mobile number').fill('9999900008'); await pg.get_by_label('Password').fill('testpass123')
+        await pg.goto(BASE + '/login'); await pg.get_by_label('Mobile number').fill('9999900008'); await pg.get_by_label('Password').fill('testpass123')
         await pg.get_by_role('button', name='Log in').click(); await pg.wait_for_selector('nav.tabs', timeout=20000)
         await pg.goto(BASE + '/bill/new'); await pg.wait_for_timeout(2500)
         await pg.get_by_role('button', name='Scan', exact=True).click()

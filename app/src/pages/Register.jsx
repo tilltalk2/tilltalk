@@ -74,6 +74,7 @@ export default function Register({ finishing }) {
           {!finishing && <label>Password<input type="password" value={f.pw} onChange={set('pw')} minLength={6} required autoComplete="new-password" /></label>}
         </div>
         {err && <p className="err">{err}</p>}
+        <label className="sw" style={{ alignItems: 'flex-start' }}><input type="checkbox" required /> <span>I agree to the <Link to="/terms" target="_blank">Terms of use</Link> and <Link to="/privacy" target="_blank">Privacy policy</Link>, and I'll message only customers who agree.</span></label>
         <button className="btn" disabled={busy}>{busy ? 'Creating…' : 'Create store'}</button>
         {finishing
           ? <button type="button" className="btn ghost" onClick={logOut}>Log out</button>

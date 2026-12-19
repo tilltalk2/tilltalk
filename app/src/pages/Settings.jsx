@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { logOut } from '../lib/session.jsx';
 import Products from './Products.jsx';
 import { PackSettings } from './Packs.jsx';
@@ -31,6 +32,7 @@ export default function Settings() {
       {s.can('settings') && <CounterQr store={store} />}
       {s.can('settings') && <PublicPages store={store} onSaved={s.refresh} />}
       {s.role === 'owner' && <ReferShop store={store} />}
+      <p className="small mut" style={{ margin: 0 }}><Link to="/help">Help and how-to guides</Link> · <Link to="/setup-sheet">Shop setup sheet</Link> · <a href="/privacy" target="_blank" rel="noopener">Privacy</a> · <a href="/terms" target="_blank" rel="noopener">Terms</a></p>
       <button className="btn ghost" onClick={logOut}>Log out</button>
     </>
   );

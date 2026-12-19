@@ -8,7 +8,7 @@ import { Back, Loading, Icon } from '../lib/ui.jsx';
 import { payLink } from './BillView.jsx';
 
 // Works out which reminders are due today from the store's own records.
-function buildOutbox({ store, rules, customers, stats, bills, sent, rx = [] }) {
+function buildOutbox({ store, rules, customers, stats, bills, cycleRows = [], sent, rx = [] }) {
   const now = Date.now(), today = startDay(now), out = [];
   const C = Object.fromEntries(customers.map((c) => [c.id, c]));
   const S = Object.fromEntries(stats.map((s) => [s.customer_id, s]));
@@ -17,7 +17,12 @@ function buildOutbox({ store, rules, customers, stats, bills, sent, rx = [] }) {
     const k = m.kind + '|' + m.customer_id; lastMsg[k] = Math.max(lastMsg[k] || 0, new Date(m.created_at).getTime());
   }
   const sentRef = new Set(sent.map((m) => m.kind + '|' + m.ref));
-  const cycles = buyingCycles(bills);
+  const cycles = {};
+  for (const c of cycleRows) {
+    const last = new Date(c.last + 'T00:00:00').getTime();
+    (cycles[c.customer_id] || (cycles[c.customer_id] = [])).push({ item: c.item, gap: +c.gap, last, next: last + +c.gap * DAY });
+  }
+  for (const k in cycles) cycles[k].sort((a, b) => a.next - b.next);
   const add = (rule, cu, ref, vars) => out.push({
     kind: rule.kind, cat: RULES[rule.kind].cat, cu, ref,
     text: fill(rule.message, { name: firstName(cu.name), store: store.name, upi: store.upi_id || 'our UPI ID', ...vars }),
@@ -91,11 +96,12 @@ export default function Reminders() {
         supabase.from('reminder_rules').select('*').eq('store_id', store.id).then((r) => r.data || []),
         fetchAll(() => supabase.from('customers').select('id,name,phone,birth_month,birth_day,opted_out,sms_only').eq('store_id', store.id).order('id')),
         fetchAll(() => supabase.from('customer_stats').select('customer_id,last_visit').eq('store_id', store.id).order('customer_id')),
-        fetchAll(() => supabase.from('bills').select('id,bill_no,pay_token,customer_id,total,advance,payment_mode,paid_at,cancelled_at,created_at,bill_items(name,price)').eq('store_id', store.id).is('cancelled_at', null).gte('created_at', since).order('created_at')),
+        // recent bills, unpaid credit bills and buying cycles, worked out in the database
+        supabase.rpc('reminder_feed', { p_store: store.id }).then((r) => { if (r.error) throw r.error; return r.data; }),
         fetchAll(() => supabase.from('messages').select('kind,ref,customer_id,created_at').eq('store_id', store.id).gte('created_at', since).order('created_at')),
         (store.packs || []).includes('eyes') ? fetchAll(() => supabase.from('prescriptions').select('customer_id,tested_on').eq('store_id', store.id).order('id')) : Promise.resolve([]),
       ]);
-      setD({ rules, customers, stats, bills, sent, rx });
+      setD({ rules, customers, stats, bills: bills.bills || [], cycleRows: bills.cycles || [], sent, rx });
     } catch (e) { toast(friendly(e)); setD({ error: true }); }
   }
   useEffect(() => { load(); }, [store.id]);
