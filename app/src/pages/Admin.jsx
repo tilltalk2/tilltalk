@@ -1,3 +1,4 @@
+import { ThemeButton } from '../lib/lookui.jsx';
 import { logOut } from '../lib/session.jsx';
 import { useEffect, useState } from 'react';
 import { supabase, friendly, staffFn } from '../lib/supabase.js';
@@ -78,6 +79,7 @@ export default function Admin() {
     {!sec ? <>
       <div className="row" style={{ alignItems: 'center' }}>
         <h2 style={{ flex: '1 1 auto' }}>TillTalk admin</h2>
+        {!s.store && <ThemeButton />}
         {!s.store && <button className="btn ghost fixed" onClick={logOut}>Log out</button>}
       </div>
       <div className="hero3">

@@ -1,3 +1,4 @@
+import { ThemeButton } from '../lib/lookui.jsx';
 import { t as tr, LANGS, getLang, setLang } from '../lib/i18n.js';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -25,7 +26,7 @@ export default function Login() {
   return (
     <div className="auth">
       <div className="hero">
-        <h1>TillTalk</h1>
+        <div className="row" style={{ alignItems: 'center' }}><h1 style={{ flex: 1 }}>TillTalk</h1><ThemeButton /></div>
         <p className="mut">Billing for any kind of shop. Bills, reminders and offers go to customers on WhatsApp.</p>
       </div>
       <form className="card" onSubmit={submit}>

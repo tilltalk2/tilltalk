@@ -614,6 +614,17 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   const rf = (await as('suresh', 'select public.reminder_feed($1) r', [A]))[0].r;
   ok(Array.isArray(rf.bills) && Array.isArray(rf.cycles), 'reminder feed returns bills and buying cycles');
   }
+  {
+  console.log('\nShop background');
+  await as('ravi', `insert into store_look(store_id, bg) values ($1,'leaves') on conflict (store_id) do update set bg=excluded.bg`, [A]);
+  ok((await as('suresh', 'select bg from store_look where store_id=$1', [A]))[0]?.bg === 'leaves', 'staff see the owner\'s background');
+  ok(await fails('suresh', `update store_look set bg='ocean' where store_id=$1 returning 1`, [A]) || (await as('suresh', `update store_look set bg='ocean' where store_id=$1 returning 1`, [A])).length === 0, 'staff can\'t change it');
+  ok(await fails('meena', `insert into store_look(store_id,bg) values ($1,'ocean') on conflict (store_id) do update set bg=excluded.bg`, [A]), 'managers can\'t change it either');
+  ok((await as('anita', 'select bg from store_look where store_id=$1', [A])).length === 0, 'another shop can\'t see it');
+  ok(await fails('ravi', `update store_look set bg='javascript:alert(1)' where store_id=$1`, [A]), 'only pictures or built-in names are allowed');
+  await as('ravi', `update store_look set bg='data:image/jpeg;base64,AAAA' where store_id=$1`, [A]);
+  ok((await as('ravi', 'select bg from store_look where store_id=$1', [A]))[0].bg.startsWith('data:image/'), 'owner can upload a photo');
+  }
   await as(null, 'delete from stores where id=$1', [A]);
   ok((await as(null, 'select count(*)::int n from stock_moves')).length === 1, 'deleting a whole store still works');
 

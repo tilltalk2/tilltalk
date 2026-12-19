@@ -1,3 +1,4 @@
+import { ThemeButton } from './lib/lookui.jsx';
 import { logOut } from './lib/session.jsx';
 import { t as tr } from './lib/i18n.js';
 import { Routes, Route, NavLink, Navigate, Link, useNavigate } from 'react-router-dom';
@@ -161,6 +162,7 @@ export default function App() {
               </select>
             : <h1>{s.store.name}</h1>}
         </div>
+        <ThemeButton />
         {s.isAdmin && <Link className="btn ghost fixed" to="/admin">Admin</Link>}
       </header>
       <main>

@@ -1,3 +1,4 @@
+import { ThemePicker, BackgroundPicker } from '../lib/lookui.jsx';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { Tiles, C } from '../lib/tiles.jsx';
 import { logOut } from '../lib/session.jsx';
@@ -29,6 +30,7 @@ const SECTIONS = (s) => {
     { id: 'qr', icon: '📲', label: 'Counter QR', sub: 'Scan for your bill', color: C.blue, show: mgr },
     { id: 'online', icon: '🌐', label: 'Online shop and booking', sub: st.settings?.catalogue_on || st.settings?.booking_on ? 'On' : 'Off', color: C.teal, show: mgr },
     { id: 'refer', icon: '🤝', label: 'Refer a shop', sub: 'Earn a free month', color: C.green, show: own },
+    { id: 'look', icon: '🎨', label: 'Theme and background', sub: 'Dark, light, shop picture', color: C.violet, show: true },
     { id: 'help', icon: '❓', label: 'Help', sub: 'How-to guides', color: C.blue, show: true, to: '/help' },
   ].filter((x) => x.show);
 };
@@ -68,6 +70,7 @@ export default function Settings() {
     qr: <CounterQr store={store} />,
     online: <PublicPages store={store} onSaved={s.refresh} />,
     refer: <ReferShop store={store} />,
+    look: <><ThemePicker /><BackgroundPicker store={store} owner={s.role === 'owner'} /></>,
   }[section];
   return (
     <>
