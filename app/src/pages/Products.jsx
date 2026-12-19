@@ -4,7 +4,7 @@ import { toast } from '../lib/session.jsx';
 import { inr, GST_RATES } from '../lib/format.js';
 import Scanner from '../lib/Scanner.jsx';
 
-const blank = { name: '', price: '', cost: '', gst: '5', hsn: '', barcode: '', unit: '', track: false, stock: '', low: '' };
+const blank = { name: '', price: '', cost: '', gst: '5', hsn: '', barcode: '', unit: '', track: false, stock: '', low: '', group: '', variant: '', loose: false, online: true, multi: false, sizes: '', colours: '' };
 const fmt = (n) => (n == null ? '' : String(+n));
 
 // Products and prices, with barcode, HSN and stock tracking (Settings).
@@ -53,6 +53,7 @@ function ProductForm({ storeId, p, onDone, onRemove, onClose, all }) {
   const [f, setF] = useState(p ? {
     name: p.name, price: fmt(p.price), cost: fmt(p.cost), gst: String(+p.gst_rate), hsn: p.hsn || '', barcode: p.barcode || '', unit: p.unit || '',
     track: p.stock != null, stock: fmt(p.stock), low: fmt(p.low_at),
+    group: p.group_name || '', variant: p.variant || '', loose: !!p.loose, online: p.online !== false,
   } : blank);
   const [scan, setScan] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -70,6 +71,23 @@ function ProductForm({ storeId, p, onDone, onRemove, onClose, all }) {
       stock: f.track ? +f.stock || 0 : null, low_at: f.track && f.low !== '' ? +f.low : null,
     };
     if (p && p.stock != null && f.track && +f.stock === +p.stock) delete row.stock;   // unchanged: don't overwrite sales made meanwhile
+    Object.assign(row, { group_name: f.group.trim(), variant: f.variant.trim(), loose: f.loose, online: f.online });
+    if (f.loose && !row.unit) row.unit = 'kg';
+    // New product in sizes and/or colours: one product per combination, grouped together
+    if (!p && f.multi) {
+      const sz = f.sizes.split(',').map((x) => x.trim()).filter(Boolean), cl = f.colours.split(',').map((x) => x.trim()).filter(Boolean);
+      const combos = (sz.length ? sz : ['']).flatMap((a) => (cl.length ? cl : ['']).map((b) => [a, b].filter(Boolean).join(' · '))).filter(Boolean);
+      if (!combos.length) { setErr('Enter at least one size or colour.'); return; }
+      if (combos.length > 60) { setErr('That makes more than 60 options. Add fewer sizes or colours.'); return; }
+      const rows = combos.map((v) => ({ ...row, store_id: storeId, name: `${row.name} ${v}`, group_name: row.name, variant: v, barcode: null, stock: f.track ? 0 : null }));
+      setBusy(true);
+      const { error } = await supabase.from('products').insert(rows);
+      setBusy(false);
+      if (error) { setErr(friendly(error)); return; }
+      toast(`${rows.length} options added. Tap each one to add its barcode and stock.`);
+      onDone();
+      return;
+    }
     setBusy(true);
     const { error } = p ? await supabase.from('products').update(row).eq('id', p.id) : await supabase.from('products').insert({ ...row, store_id: storeId });
     setBusy(false);
@@ -95,6 +113,18 @@ function ProductForm({ storeId, p, onDone, onRemove, onClose, all }) {
             <button type="button" className="btn ghost fixed" onClick={() => setScan(true)}>Scan</button>
           </div>
         </label>
+        {!p && <label className="sw"><input type="checkbox" checked={f.multi} onChange={set('multi')} /> Comes in sizes or colours</label>}
+        {!p && f.multi && <div className="grid2">
+          <label>Sizes (comma separated)<input value={f.sizes} onChange={set('sizes')} placeholder="S, M, L, XL" /></label>
+          <label>Colours (comma separated)<input value={f.colours} onChange={set('colours')} placeholder="Red, Blue" /></label>
+        </div>}
+        {p && (p.group_name || f.group) && <div className="grid2">
+          <label>Group<input value={f.group} onChange={set('group')} maxLength={80} /></label>
+          <label>Size / colour<input value={f.variant} onChange={set('variant')} maxLength={40} /></label>
+        </div>}
+        <label className="sw"><input type="checkbox" checked={f.loose} onChange={set('loose')} /> Sold loose by weight or length (price is per kg, litre or metre)</label>
+        {f.loose && !f.track && <label>Unit<select value={f.unit || 'kg'} onChange={set('unit')}><option>kg</option><option>g</option><option>l</option><option>ml</option><option>m</option></select></label>}
+        <label className="sw"><input type="checkbox" checked={f.online} onChange={set('online')} /> Show on my online shop page</label>
         <label className="sw">
           <input type="checkbox" checked={f.track} onChange={set('track')} /> Keep count of stock
         </label>

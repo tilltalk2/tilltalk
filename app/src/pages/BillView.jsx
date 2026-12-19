@@ -12,16 +12,29 @@ export function billText(b, store) {
   let t = `*${store.name}*\n${W('Bill')} #${b.bill_no} · ${dstr(b.created_at)}\n${b.customer ? W('Customer') + ': ' + b.customer.name + (b.customer.gstin ? ' · GSTIN ' + b.customer.gstin : '') + '\n' : ''}\n`;
   for (const i of b.bill_items) t += `${i.name} x${+i.qty} = ${inr(i.price * i.qty)}\n`;
   if (+b.discount) t += `${W('Discount')}: -${inr(b.discount)}\n`;
-  t += `\n*${W('Total')}: ${inr(b.total)}* (${b.payment_mode}${b.payment_mode === 'Credit' && !b.paid_at ? ', ' + W('pending') : ''})\n${W('Includes GST')} ${inr(b.gst_total)}${store.gstin ? ' · GSTIN ' + store.gstin : ''}\n`;
+  t += `\n*${W('Total')}: ${inr(b.total)}* (${modeText(b)}${b.payment_mode === 'Credit' && !b.paid_at ? ', ' + W('pending') : ''})\n${W('Includes GST')} ${inr(b.gst_total)}${store.gstin ? ' · GSTIN ' + store.gstin : ''}\n`;
   if (b.payment_mode === 'UPI' && b.upi_confirmed_at) t += `Paid by UPI ✓\n`;
+  if (+b.wallet_used) t += `Paid from wallet: ${inr(b.wallet_used)}\n`;
+  if (+b.voucher_used) t += `Paid by gift voucher: ${inr(b.voucher_used)}\n`;
+  if (+b.returned) t += `Returned: ${inr(b.returned)}\n`;
   if (b.payment_mode === 'Credit' && b.paid_at) t += `Paid on ${dstr(b.paid_at)}${b.paid_via ? ' by ' + b.paid_via : ''} ✓\n`;
-  if (+b.advance) t += `Advance paid earlier: ${inr(b.advance)} · Paid now: ${inr(b.total - b.advance)}\n`;
+  if (jobAdv(b) > 0) t += `Advance paid earlier: ${inr(jobAdv(b))} · Paid now: ${inr(b.total - b.advance)}\n`;
   if (b.payment_mode === 'Credit' && !b.paid_at && store.upi_id) t += `\nPay ${inr(b.total - b.advance)} by UPI: ${payLink(store, b)}\n`;
   if (b.points_used) t += `Points used: ${b.points_used}\n`;
   if (b.customer && store.settings?.loyalty?.on && !b.cancelled_at) t += `${b.points_earned ? `${W('Points earned')}: ${b.points_earned} · ` : ''}${W('Your points')}: ${b.customer.points ?? 0}\n`;
   if (b.customer?.ref_code && store.settings?.referral?.on && !b.cancelled_at) t += `\nRefer a friend: share your code *${b.customer.ref_code}*. They get ${inr(store.settings.referral.new_discount || 0)} off their first bill${store.settings.referral.referrer_points ? ` and you get ${store.settings.referral.referrer_points} points` : ''}.\n`;
+  if (b.pay_token && !b.cancelled_at && !store.settings?.feedback_off) t += `\nHow did we do? Rate us: ${location.origin}/fb?b=${b.id}&k=${b.pay_token}\n`;
+  if (store.settings?.bill_terms) t += `\n${store.settings.bill_terms}\n`;
   return t + '\nThank you for shopping with us!';
 }
+
+// Advance paid on an order (the rest of "advance" is wallet, voucher or returns taken off dues)
+export const jobAdv = (b) => Math.max(0, +b.advance - +(b.wallet_used || 0) - +(b.voucher_used || 0) - +(b.due_cut || 0));
+export const modeText = (b) => (b.payment_mode === 'Split' && b.split
+  ? ['Cash', 'UPI', 'Card'].filter((k) => +b.split[k] > 0).map((k) => `${k} ${inr(b.split[k])}`).join(' + ') || 'Split'
+  : b.payment_mode);
+// What the UPI QR should ask for
+export const upiDue = (b) => (b.payment_mode === 'Split' ? +(b.split?.UPI || 0) : Math.max(0, +b.total - +b.advance));
 
 export const upiUri = (store, amt, note) =>
   `upi://pay?pa=${encodeURIComponent(store.upi_id)}&pn=${encodeURIComponent(store.name)}&am=${(+amt).toFixed(2)}&cu=INR&tn=${encodeURIComponent(note)}`;
@@ -65,13 +78,20 @@ export default function BillView() {
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const load = () => supabase.from('bills').select('*, bill_items(*), customer:customers!bills_customer_id_fkey(id,name,phone,gstin,points,ref_code), offer:campaigns(name,code)').eq('id', id).single().then(({ data }) => setB(data || false));
+  const [rets, setRets] = useState([]);
+  const [ret, setRet] = useState(false);
+  const [pr, setPr] = useState(false);
+  const load = () => {
+    supabase.from('bills').select('*, bill_items(*), customer:customers!bills_customer_id_fkey(id,name,phone,gstin,points,ref_code), offer:campaigns(name,code)').eq('id', id).single().then(({ data }) => setB(data || false));
+    supabase.from('returns').select('*, return_items(*)').eq('bill_id', id).order('created_at').then(({ data }) => setRets(data || []));
+  };
   useEffect(() => { load(); }, [id]);
 
   if (b === null) return <Loading />;
   if (b === false) return <><Back title="Bill" /><p className="mut">This bill wasn't found.</p></>;
   const due = b.payment_mode === 'Credit' && !b.paid_at && !b.cancelled_at;
-  const upiWait = b.payment_mode === 'UPI' && !b.upi_confirmed_at && !b.cancelled_at;
+  const upiWait = (b.payment_mode === 'UPI' || (b.payment_mode === 'Split' && +b.split?.UPI > 0)) && !b.upi_confirmed_at && !b.cancelled_at && upiDue(b) > 0;
+  const left = b.bill_items.some((i) => +i.price > 0 && +i.qty > rets.reduce((a, r) => a + r.return_items.filter((x) => x.bill_item_id === i.id).reduce((q, x) => q + +x.qty, 0), 0) + 0.0005);
   async function confirmUpi() {
     const { error } = await supabase.rpc('confirm_upi', { p_bill: b.id });
     setQr(false);
@@ -102,9 +122,14 @@ export default function BillView() {
         <hr />
         {+b.discount > 0 && <div className="r"><span>{tr('Discount')}</span><span>−{inr(b.discount)}</span></div>}
         <div className="r"><span>{tr('GST included')}</span><span>{inr(b.gst_total)}</span></div>
-        {+b.advance > 0 && <><div className="r"><span>Advance paid earlier</span><span>{inr(b.advance)}</span></div><div className="r"><span>Paid now</span><span>{inr(b.total - b.advance)}</span></div></>}
-        <div className="r" style={{ fontWeight: 700, fontSize: 19 }}><span>Total · {b.payment_mode}</span><span>{inr(b.total)}</span></div>
-        {b.payment_mode === 'UPI' && <div className="r"><span>Status</span><span>{b.upi_confirmed_at ? 'Paid ✓' : 'Waiting for payment'}</span></div>}
+        <div className="r" style={{ fontWeight: 700, fontSize: 19 }}><span>Total</span><span>{inr(b.total)}</span></div>
+        {jobAdv(b) > 0 && <div className="r"><span>Advance paid earlier</span><span>{inr(jobAdv(b))}</span></div>}
+        {+b.wallet_used > 0 && <div className="r"><span>Paid from wallet</span><span>{inr(b.wallet_used)}</span></div>}
+        {+b.voucher_used > 0 && <div className="r"><span>Gift voucher</span><span>{inr(b.voucher_used)}</span></div>}
+        {+b.due_cut > 0 && <div className="r"><span>Returns taken off</span><span>{inr(b.due_cut)}</span></div>}
+        <div className="r"><span>{b.payment_mode === 'Credit' ? 'On credit' : 'Paid'} · {modeText(b)}</span><span>{inr(b.total - b.advance)}</span></div>
+        {rets.map((r) => <div className="r" key={r.id}><span>Return #{r.return_no} · {r.refund_via === 'Wallet' ? 'store credit' : r.refund_via === 'Dues' ? 'off dues' : r.refund_via}</span><span>−{inr(r.amount)}</span></div>)}
+        {(b.payment_mode === 'UPI' || (b.payment_mode === 'Split' && +b.split?.UPI > 0)) && <div className="r"><span>UPI</span><span>{b.upi_confirmed_at ? 'Paid ✓' : 'Waiting for payment'}</span></div>}
         {b.payment_mode === 'Credit' && <div className="r"><span>Status</span><span>{b.paid_at ? `Paid ${dstr(b.paid_at)}${b.paid_via ? ' by ' + b.paid_via : ''}` : 'Pending'}</span></div>}
       </div>
       <p className="small mut" style={{ margin: 0 }}>
@@ -115,7 +140,7 @@ export default function BillView() {
       {!b.cancelled_at && (
         <div className="row">
           {upiWait && <div className="card" style={{ borderColor: 'var(--warn)', width: '100%' }}>
-            <b>Waiting for {inr(b.total - b.advance)} by UPI</b>
+            <b>Waiting for {inr(upiDue(b))} by UPI</b>
             <span className="small mut">Show the QR to the customer. Once the money arrives, confirm it and you can send the bill.</span>
             <div className="row">{store.upi_id && <button className="btn ghost" onClick={() => setQr(true)}>Show UPI QR</button>}<button className="btn" onClick={confirmUpi}>Payment received</button></div>
           </div>}
@@ -125,21 +150,94 @@ export default function BillView() {
               <Icon.wa /> Send bill on WhatsApp
             </a>
           )}
-          {!upiWait && (b.payment_mode !== 'Credit' || due) && +b.total - +b.advance > 0 && (store.upi_id
+          {!upiWait && (b.payment_mode !== 'Credit' || due) && b.payment_mode !== 'Split' && +b.total - +b.advance > 0 && (store.upi_id
             ? <button className="btn ghost" onClick={() => setQr(true)}>Show UPI QR for {inr(b.total - b.advance)}</button>
             : <p className="small mut" style={{ margin: 0 }}>Add your UPI ID in Settings to show a payment QR here.</p>)}
         </div>
       )}
       {due && <div className="row"><button className="btn ghost" onClick={() => paid('Cash')}>{tr('Paid in cash')}</button><button className="btn ghost" onClick={() => paid('UPI')}>{tr('Paid by UPI')}</button></div>}
-      {can('editBill') && !b.cancelled_at && (
+      <div className="row">
+        <button className="btn ghost" onClick={() => setPr(true)}>Print</button>
+        {!b.cancelled_at && left && <button className="btn ghost" onClick={() => setRet(true)}>Return items</button>}
+      </div>
+      {rets.length > 0 && <div className="row">{rets.map((r) => <Link key={r.id} className="chip" to={`/print/return/${r.id}`}>Credit note #{r.return_no}</Link>)}</div>}
+      {can('editBill') && !b.cancelled_at && !+b.returned && (
         <div className="row">
           <button className="btn ghost" onClick={() => nav(`/bill/${b.id}/edit`)}>{tr('Edit bill')}</button>
           <button className="btn danger" onClick={() => setAsk(true)}>{tr('Cancel bill')}</button>
         </div>
       )}
+      {pr && <PrintMenu store={store} to={(f) => `/print/bill/${b.id}?f=${f}`} onClose={() => setPr(false)} />}
+      {ret && <ReturnForm b={b} rets={rets} onClose={() => setRet(false)} onDone={() => { setRet(false); load(); }} />}
       <Link className="btn" to="/bill/new">{tr('Start a new bill')}</Link>
-      {qr && <UpiQr store={store} amount={b.total - b.advance} note={`Bill ${b.bill_no}`} onClose={() => setQr(false)} onPaid={upiWait ? confirmUpi : (due ? async () => { await paid('UPI'); setQr(false); } : undefined)} />}
+      {qr && <UpiQr store={store} amount={upiWait ? upiDue(b) : b.total - b.advance} note={`Bill ${b.bill_no}`} onClose={() => setQr(false)} onPaid={upiWait ? confirmUpi : (due ? async () => { await paid('UPI'); setQr(false); } : undefined)} />}
       {ask && <Confirm text={`Cancel bill #${b.bill_no} for ${inr(b.total)}? It stays in your records marked Cancelled, and is left out of sales.`} yes="Cancel bill" busy={busy} onYes={cancel} onNo={() => setAsk(false)} />}
     </>
+  );
+}
+
+// Choose how to print: shop receipt (58/80 mm thermal) or A4 tax invoice.
+export function PrintMenu({ store, to, onClose }) {
+  const nav = useNavigate();
+  const w = store.settings?.printer || '80';
+  return (
+    <div className="modal" role="dialog" aria-modal="true" aria-label="Print">
+      <div className="card">
+        <h3>Print</h3>
+        <button className="btn" onClick={() => nav(to('r' + w))}>Receipt ({w} mm printer)</button>
+        <button className="btn ghost" onClick={() => nav(to('a4'))}>A4 tax invoice</button>
+        <button className="btn ghost" onClick={() => nav(to('r' + w) + '&dup=1')}>Duplicate copy</button>
+        <p className="small mut" style={{ margin: 0 }}>Opens your phone's print screen. Choose your Bluetooth or USB printer, or “Save as PDF” to share the bill as a file. Set the receipt width in Settings → Bills and printing.</p>
+        <button className="btn ghost" onClick={onClose}>Close</button>
+      </div>
+    </div>
+  );
+}
+
+// Take goods back against this bill.
+function ReturnForm({ b, rets, onClose, onDone }) {
+  const done = (id) => rets.reduce((a, r) => a + r.return_items.filter((x) => x.bill_item_id === id).reduce((q, x) => q + +x.qty, 0), 0);
+  const lines = b.bill_items.filter((i) => +i.price > 0).map((i) => ({ ...i, left: Math.round((+i.qty - done(i.id)) * 1000) / 1000 })).filter((i) => i.left > 0);
+  const [q, setQ] = useState({});
+  const credit = b.payment_mode === 'Credit' && !b.paid_at;
+  const [via, setVia] = useState(credit ? 'Dues' : 'Cash');
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const f = +b.subtotal > 0 ? +b.total / +b.subtotal : 1;
+  const amt = lines.reduce((a, i) => a + (Math.min(+q[i.id] || 0, i.left) * +i.price * f), 0);
+  async function go(e) {
+    e.preventDefault(); setErr('');
+    const p = lines.filter((i) => +q[i.id] > 0).map((i) => ({ item: i.id, qty: Math.min(+q[i.id], i.left) }));
+    if (!p.length) { setErr('Enter how many of each item are coming back.'); return; }
+    setBusy(true);
+    const { data, error } = await supabase.rpc('create_return', { p_bill: b.id, p_lines: p, p_via: via, p_reason: why.trim() });
+    setBusy(false);
+    if (error) { setErr(friendly(error)); return; }
+    toast(`Return #${data[0].return_no}: ${inr(data[0].amount)} ${via === 'Wallet' ? 'added to wallet' : via === 'Dues' ? 'taken off dues' : 'to give back'}`);
+    onDone();
+  }
+  return (
+    <div className="modal" role="dialog" aria-modal="true" aria-label="Return items">
+      <form className="card" onSubmit={go} style={{ maxHeight: '90vh', overflowY: 'auto' }}>
+        <h3>Return items · bill #{b.bill_no}</h3>
+        {lines.map((i) => (
+          <div className="bx" key={i.id} style={{ color: 'var(--ink)', alignItems: 'center', gap: 8 }}>
+            <span style={{ flex: 1 }}>{i.name}<br /><span className="small mut">{inr(i.price * f)} each · {i.left} can come back</span></span>
+            <input aria-label={`How many ${i.name} returned`} style={{ width: 90 }} type="number" min="0" max={i.left} step="any" inputMode="decimal" value={q[i.id] || ''} onChange={(e) => setQ({ ...q, [i.id]: e.target.value })} placeholder="0" />
+          </div>
+        ))}
+        <span className="small mut">How is the money given back?</span>
+        <div className="seg">
+          {[['Cash', 'Cash'], ['UPI', 'UPI'], b.customer_id && ['Wallet', 'Store credit'], credit && ['Dues', 'Take off dues']].filter(Boolean).map(([k, l]) =>
+            <button type="button" key={k} className={via === k ? 'on' : ''} onClick={() => setVia(k)}>{l}</button>)}
+        </div>
+        <label>Reason<input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="e.g. wrong size, damaged" maxLength={200} /></label>
+        <b>{via === 'Wallet' ? 'Store credit' : via === 'Dues' ? 'Taken off dues' : 'Give back'}: {inr(amt)}</b>
+        <span className="small mut">Items go back into stock. The owner is told. A credit note is made for your GST records.</span>
+        {err && <p className="err">{err}</p>}
+        <div className="row"><button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save return'}</button><button type="button" className="btn ghost" onClick={onClose}>Close</button></div>
+      </form>
+    </div>
   );
 }

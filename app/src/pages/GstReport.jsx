@@ -75,6 +75,40 @@ export default function GstReport() {
         r2(b.total), r2(b.total - b.gst_total), r2(b.gst_total / 2), r2(b.gst_total / 2), r2(b.gst_total), r2(b.discount), b.payment_mode, b.cancelled_at ? 'Cancelled' : ''])]);
   }
 
+  function dlCDNR() {
+    download(`CDNR_${tag}.csv`, [['GSTIN/UIN of Recipient', 'Receiver Name', 'Note Number', 'Note Date', 'Note Type', 'Place Of Supply', 'Reverse Charge', 'Note Supply Type', 'Note Value', 'Applicable % of Tax Rate', 'Rate', 'Taxable Value', 'Cess Amount'],
+      ...g.cdnr.map((x) => [x.gstin, x.name, `CN-${x.note_no}`, fmtD(x.date), 'C', pos, 'N', 'Regular B2B', r2(x.value), '', +x.rate, r2(x.taxable), '0.00'])]);
+  }
+  // E-invoice JSON (IRP bulk upload format) for bills to businesses. Buyer address and PIN must be completed in the portal.
+  async function dlEinvoice() {
+    const { data } = await supabase.from('bills').select('id,bill_no,created_at,subtotal,total,discount,bill_items(*),customer:customers!bills_customer_id_fkey(name,gstin)')
+      .eq('store_id', store.id).is('cancelled_at', null).not('customer_id', 'is', null)
+      .gte('created_at', new Date(range.from + 'T00:00:00+05:30').toISOString()).lte('created_at', new Date(range.to + 'T23:59:59.999+05:30').toISOString()).order('bill_no').limit(5000);
+    const pin = ((store.settings?.address || '').match(/\b\d{6}\b/) || [''])[0];
+    const out = (data || []).filter((b) => b.customer?.gstin).map((b) => {
+      const f = +b.subtotal > 0 ? +b.total / +b.subtotal : 1, inter = b.customer.gstin.slice(0, 2) !== sc;
+      const items = b.bill_items.filter((i) => +i.price > 0).map((i, k) => {
+        const v = +i.price * +i.qty * f, r = +i.gst_rate, ass = (v * 100) / (100 + r), tax = v - ass;
+        return { SlNo: String(k + 1), PrdDesc: i.name, IsServc: 'N', HsnCd: i.hsn || '', Qty: +i.qty, Unit: 'NOS', UnitPrice: +r2(ass / +i.qty), TotAmt: +r2(ass), Discount: 0, AssAmt: +r2(ass), GstRt: r,
+          IgstAmt: inter ? +r2(tax) : 0, CgstAmt: inter ? 0 : +r2(tax / 2), SgstAmt: inter ? 0 : +r2(tax / 2), TotItemVal: +r2(v) };
+      });
+      const sum = (k) => +r2(items.reduce((a, i) => a + i[k], 0));
+      const d = new Date(b.created_at);
+      return {
+        Version: '1.1', TranDtls: { TaxSch: 'GST', SupTyp: 'B2B', RegRev: 'N' },
+        DocDtls: { Typ: 'INV', No: String(b.bill_no), Dt: `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}` },
+        SellerDtls: { Gstin: store.gstin, LglNm: store.name, Addr1: (store.settings?.address || store.city || '').slice(0, 100), Loc: store.city || '', Pin: +pin || 0, Stcd: sc },
+        BuyerDtls: { Gstin: b.customer.gstin, LglNm: b.customer.name, Pos: b.customer.gstin.slice(0, 2), Addr1: '', Loc: '', Pin: 0, Stcd: b.customer.gstin.slice(0, 2) },
+        ItemList: items,
+        ValDtls: { AssVal: sum('AssAmt'), CgstVal: sum('CgstAmt'), SgstVal: sum('SgstAmt'), IgstVal: sum('IgstAmt'), TotInvVal: +r2(b.total) },
+      };
+    });
+    if (!out.length) { alert('No bills to businesses in this period.'); return; }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' }));
+    const a = document.createElement('a'); a.href = url; a.download = `E-invoice_${tag}.json`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
   const noHsn = g?.hsn.filter((x) => !x.hsn).reduce((a, x) => a + +x.value, 0) || 0;
   return (
     <>
@@ -96,6 +130,7 @@ export default function GstReport() {
             <div className="kpi"><span>GST collected</span><b>{inr(g.tax)}</b></div>
             <div className="kpi"><span>GST paid on purchases</span><b>{inr(g.purchases.gst)}</b></div>
           </div>
+          {g.returns?.count > 0 && <p className="note">{g.returns.count} return{g.returns.count === 1 ? '' : 's'} (credit notes) worth {inr(g.returns.value)} {g.returns.count === 1 ? 'is' : 'are'} taken off sales to consumers above. Credit notes to businesses are in the CDNR file.</p>}
           <p className="small mut" style={{ margin: 0 }}>
             {g.bills} bills{g.bills ? ` (#${g.first_no} to #${g.last_no})` : ''}{g.cancelled ? `, plus ${g.cancelled} cancelled` : ''}. Split equally as CGST and SGST, for sales within your state.
             {' '}GST paid on purchases is from the {g.purchases.count} purchase{g.purchases.count === 1 ? '' : 's'} recorded in Stock; you can usually claim it back only if the supplier's bill has your GSTIN.
@@ -137,7 +172,10 @@ export default function GstReport() {
               <button className="btn ghost" onClick={dlHSN} disabled={!g.hsn.length}>HSN summary</button>
               <button className="btn ghost" onClick={dlB2B} disabled={!g.b2b.length}>Bills to businesses (B2B)</button>
               <button className="btn ghost" onClick={dlRegister} disabled={!g.bills && !g.cancelled}>All bills (sales register)</button>
+              {g.cdnr?.length > 0 && <button className="btn ghost" onClick={dlCDNR}>Credit notes to businesses (CDNR)</button>}
+              {store.gstin && g.b2b.length > 0 && <button className="btn ghost" onClick={dlEinvoice}>E-invoice file (JSON)</button>}
             </div>
+            {store.gstin && g.b2b.length > 0 && <p className="small mut" style={{ margin: 0 }}>E-invoicing is needed only if your yearly turnover is above ₹5 crore. Upload the JSON with the e-invoice portal's bulk tool; add each buyer's address and PIN there first.</p>}
           </section>
           <p className="small mut" style={{ margin: 0 }}>A customer becomes a B2B customer when you add their GSTIN on their customer page.</p>
         </>

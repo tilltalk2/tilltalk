@@ -7,6 +7,8 @@ import { Back, Confirm, Loading, Icon } from '../lib/ui.jsx';
 import { BillRow } from './Home.jsx';
 import { UpiQr, logManual } from './BillView.jsx';
 import { Measurements, Prescriptions } from './Packs.jsx';
+import { Link } from 'react-router-dom';
+import { tstr, localDate } from '../lib/format.js';
 
 export default function CustomerView() {
   const { id } = useParams();
@@ -65,6 +67,12 @@ export default function CustomerView() {
       {(store.packs || []).includes('eyes') && <Prescriptions c={c} />}
       {(store.settings?.loyalty?.on || store.settings?.referral?.on || c.points > 0) && <Points c={c} onChange={load} />}
       {+c.s.credit_due > 0 && store.upi_id && <button className="btn" onClick={() => setQr(true)}>Collect {inr(c.s.credit_due)} by UPI QR</button>}
+      <Wallet c={c} onChange={load} />
+      <CustPackages c={c} />
+      <div className="row">
+        <Link className="btn ghost" to={`/print/khata/${c.id}`}>Account statement (khata)</Link>
+        {can('settings') && <CreditLimit c={c} onSaved={load} />}
+      </div>
       {(+c.prev_visits > 0 || +c.prev_spend > 0) && <p className="small mut" style={{ margin: 0 }}>Includes history from before TillTalk: {inr(c.prev_spend)}{+c.prev_visits > 0 ? ` over ${c.prev_visits} visits` : ''}.</p>}
 
       <form className="card" onSubmit={save}>
@@ -153,5 +161,87 @@ function Points({ c, onChange }) {
         <button className="btn ghost fixed">Change</button>
       </form>}
     </div>
+  );
+}
+
+// Money the customer keeps with the shop: advances, change kept, returns as store credit.
+function Wallet({ c, onChange }) {
+  const { store, can } = useSession();
+  const [f, setF] = useState(null);
+  const [hist, setHist] = useState(null);
+  async function go(e) {
+    e.preventDefault();
+    const { error } = f.kind === 'add'
+      ? await supabase.rpc('wallet_add', { p_store: store.id, p_customer: c.id, p_amount: +f.amount, p_via: f.via, p_note: f.note.trim() })
+      : await supabase.rpc('wallet_refund', { p_store: store.id, p_customer: c.id, p_amount: +f.amount, p_via: f.via === 'Card' ? 'Cash' : f.via });
+    if (error) { toast(friendly(error)); return; }
+    toast(f.kind === 'add' ? 'Added to wallet' : 'Given back'); setF(null); setHist(null); onChange();
+  }
+  const show = () => supabase.from('wallet_moves').select('*').eq('customer_id', c.id).order('created_at', { ascending: false }).limit(50).then(({ data }) => setHist(data || []));
+  return (
+    <div className="card">
+      <div className="row" style={{ alignItems: 'baseline' }}>
+        <div style={{ flex: 1 }}><div className="small mut">Wallet (advance) balance</div><div className="big">{inr(c.wallet)}</div></div>
+        <button className="chip" onClick={() => setF({ kind: 'add', amount: '', via: 'Cash', note: '' })}>Add money</button>
+        {can('settings') && +c.wallet > 0 && <button className="chip" onClick={() => setF({ kind: 'out', amount: String(+c.wallet), via: 'Cash', note: '' })}>Give back</button>}
+        <button className="chip" onClick={show}>History</button>
+      </div>
+      {f && <form onSubmit={go} style={{ display: 'grid', gap: 8 }}>
+        <div className="grid2">
+          <label>{f.kind === 'add' ? 'Amount received (₹)' : 'Amount to give back (₹)'}<input value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} type="number" min="1" step="0.01" inputMode="decimal" required /></label>
+          <label>{f.kind === 'add' ? 'Paid by' : 'Given by'}<select value={f.via} onChange={(e) => setF({ ...f, via: e.target.value })}><option>Cash</option><option>UPI</option>{f.kind === 'add' && <option>Card</option>}</select></label>
+          {f.kind === 'add' && <label>Note<input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="e.g. advance for wedding order" /></label>}
+        </div>
+        <div className="row"><button className="btn ghost">{f.kind === 'add' ? 'Add to wallet' : 'Give back'}</button><button type="button" className="btn ghost" onClick={() => setF(null)}>Close</button></div>
+      </form>}
+      {hist && <div className="list">
+        {hist.map((h) => <div className="item" key={h.id} style={{ cursor: 'default' }}><div className="grow">{h.note || h.kind}{h.via ? ` · ${h.via}` : ''}<div className="small mut">{dstr(h.created_at)}, {tstr(h.created_at)}{h.by_name ? ' · ' + h.by_name : ''}</div></div><b style={{ color: h.amount < 0 ? 'var(--acc)' : 'var(--good)' }}>{h.amount > 0 ? '+' : ''}{inr(h.amount)}</b></div>)}
+        {!hist.length && <p className="empty">Nothing yet.</p>}
+      </div>}
+      <span className="small mut">Use the wallet on the bill screen with “Pay from wallet”.</span>
+    </div>
+  );
+}
+
+function CustPackages({ c }) {
+  const [list, setList] = useState(null);
+  const load = () => supabase.from('customer_packages').select('*').eq('customer_id', c.id).order('created_at', { ascending: false }).then(({ data }) => setList(data || []));
+  useEffect(() => { load(); }, [c.id]);
+  async function use(p) {
+    const { data, error } = await supabase.rpc('use_package_visit', { p_cp: p.id });
+    if (error) toast(friendly(error)); else { toast(`Visit counted. ${data} left.`); load(); }
+  }
+  if (!list?.length) return null;
+  const today = localDate();
+  return (
+    <div className="card">
+      <h3>Packages and memberships</h3>
+      {list.map((p) => {
+        const ended = (p.ends_on && p.ends_on < today) || (p.visits_total != null && p.visits_left <= 0 && !p.discount_pct);
+        return (
+          <div className="bx" key={p.id} style={{ color: 'var(--ink)', alignItems: 'center', gap: 8, opacity: ended ? 0.6 : 1 }}>
+            <span style={{ flex: 1 }}>{p.name}<br /><span className="small mut">{[p.visits_total != null && `${p.visits_left} of ${p.visits_total} visits left`, p.discount_pct && `${+p.discount_pct}% off`, p.ends_on && `${ended ? 'ended' : 'till'} ${dstr(p.ends_on)}`].filter(Boolean).join(' · ')}</span></span>
+            {!ended && p.visits_left > 0 && <button className="chip" onClick={() => use(p)}>Use a visit</button>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function CreditLimit({ c, onSaved }) {
+  const [open, setOpen] = useState(false);
+  const [v, setV] = useState(c.credit_limit ?? '');
+  async function save(e) {
+    e.preventDefault();
+    const { error } = await supabase.from('customers').update({ credit_limit: v === '' ? null : +v }).eq('id', c.id);
+    if (error) toast(friendly(error)); else { toast('Saved'); setOpen(false); onSaved(); }
+  }
+  if (!open) return <button className="btn ghost" onClick={() => setOpen(true)}>Credit limit{c.credit_limit != null ? `: ${inr(c.credit_limit)}` : ''}</button>;
+  return (
+    <form className="row" onSubmit={save} style={{ gap: 8 }}>
+      <input value={v} onChange={(e) => setV(e.target.value)} type="number" min="0" inputMode="decimal" placeholder="Shop's usual limit" aria-label="Credit limit for this customer" style={{ width: 170 }} />
+      <button className="btn ghost fixed">Save</button>
+    </form>
   );
 }

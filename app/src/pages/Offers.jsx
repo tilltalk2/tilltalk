@@ -20,6 +20,25 @@ const PRESETS = {
   'Weekend offer': 'Hi {name}, this weekend only at {store}: shop for ₹1,000 or more and get ₹100 off. Show code {code} at billing.',
 };
 
+// Ready festival messages (send 3 to 5 days before the festival)
+const FESTIVALS = {
+  'Diwali': 'Happy Diwali from {store}, {name}! 🪔 Light up the festival with 15% off on everything this week. Show code {code} at billing.',
+  'Holi': 'Happy Holi, {name}! 🎨 Celebrate with colourful deals at {store}: 10% off till Sunday with code {code}.',
+  'Eid': 'Eid Mubarak, {name}! 🌙 Special Eid offers at {store} this week. Show code {code} for 10% off.',
+  'Christmas': 'Merry Christmas, {name}! 🎄 Gifts and treats at {store} with 10% off till 25 December. Code {code}.',
+  'New Year': 'Happy New Year, {name}! 🎉 Start the year with ₹100 off on ₹1,000 at {store}. Code {code}, valid this week.',
+  'Pongal / Sankranti': 'Happy Pongal and Sankranti, {name}! 🌾 Festive offers at {store} all week. Show code {code} at billing.',
+  'Ugadi / Gudi Padwa': 'Happy new year, {name}! Ugadi and Gudi Padwa offers at {store}: 10% off with code {code}.',
+  'Raksha Bandhan': 'Raksha Bandhan gifts at {store}, {name}! 🎁 10% off on gifts and sweets with code {code}.',
+  'Ganesh Chaturthi': 'Ganpati Bappa Morya! 🙏 Festive offers at {store} for Ganesh Chaturthi. Show code {code}.',
+  'Navratri / Durga Puja': 'Happy Navratri and Durga Puja, {name}! New festive collection at {store}, 10% off with code {code}.',
+  'Onam': 'Happy Onam, {name}! 🌸 Onam specials at {store} this week. Code {code} at billing.',
+  'Akshaya Tritiya': 'Akshaya Tritiya is the best day to buy gold, {name}. Special making charges at {store} this week. Show code {code}.',
+  'Independence Day': 'Happy Independence Day, {name}! 🇮🇳 Freedom sale at {store}: 15% off till Sunday. Code {code}.',
+  "Mother's Day": "Make Mum smile this Mother's Day, {name}! Gifts at {store} with 10% off. Code {code}.",
+  'Back to school': 'School reopens soon, {name}! Get everything at {store} with 10% off this week. Code {code}.',
+};
+
 function inAudience(k, c, s) {
   if (c.opted_out || !c.phone || !c.consent_at) return false;   // offers only to customers who agreed
   const last = s?.last_visit ? new Date(s.last_visit).getTime() : 0;
@@ -88,6 +107,10 @@ export default function Offers() {
           </label>
           {people && (() => { const n = people.filter((p) => !p.c.opted_out && !p.c.consent_at).length; return n > 0 && <p className="small mut" style={{ margin: 0 }}>Offers go only to customers who agreed to get them. {n} customer{n === 1 ? ' hasn\'t' : 's haven\'t'} agreed yet: tick “Agrees to offers on WhatsApp” on their next bill.</p>; })()}
           <div className="chips">{Object.keys(PRESETS).map((p) => <button type="button" key={p} className="chip" onClick={() => setF({ ...f, msg: PRESETS[p], name: f.name || p })}>{p}</button>)}</div>
+          <details><summary className="small" style={{ cursor: 'pointer' }}>Festival offers</summary>
+            <div className="chips" style={{ marginTop: 8 }}>{Object.keys(FESTIVALS).map((p) => <button type="button" key={p} className="chip" onClick={() => setF({ ...f, msg: FESTIVALS[p], name: p.split(' /')[0] + ' offer' })}>{p}</button>)}</div>
+            <span className="small mut">Send 3 to 5 days before the festival, so customers plan their shopping with you.</span>
+          </details>
           <label>Message<textarea value={f.msg} onChange={(e) => setF({ ...f, msg: e.target.value })} required maxLength={900} /></label>
           <span className="small mut">{'{name}'} and {'{store}'} fill in for each customer. Each offer gets its own code, such as DIWALI42, so you can see the sales it brings in. Customers who opted out are skipped.</span>
           <button className="btn" disabled={busy || !people}>{busy ? 'Creating…' : 'Create and start sending'}</button>

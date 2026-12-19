@@ -23,9 +23,19 @@ import Stock, { StockItem, NewPurchase, PurchaseView } from './pages/Stock.jsx';
 import GstReport from './pages/GstReport.jsx';
 import Branches from './pages/Branches.jsx';
 import Pay from './pages/Pay.jsx';
+import { PrintDoc, PrintKot, PrintKhata } from './pages/Print.jsx';
+import Approvals from './pages/Approvals.jsx';
+import { DaySummary, Insights } from './pages/Insights.jsx';
+const Backup = lazy(() => import('./pages/Backup.jsx'));
+import Vouchers from './pages/Vouchers.jsx';
+import Tables from './pages/Tables.jsx';
+import Appointments from './pages/Appointments.jsx';
+import Expiring from './pages/Expiring.jsx';
+import School from './pages/School.jsx';
+import { Shop, Book, Feedback } from './pages/Public.jsx';
 import OfflineBar from './lib/OfflineBar.jsx';
 import { LANGS, langChosen, setLang } from './lib/i18n.js';
-import { useState } from 'react';
+import { useState, lazy, Suspense } from 'react';
 
 // First time on this phone after logging in: pick the app's language.
 function PickLanguage() {
@@ -50,6 +60,9 @@ export default function App() {
   const s = useSession();
   const nav = useNavigate();
   if (location.pathname === '/pay') return <Pay />;
+  if (location.pathname === '/fb') return <Feedback />;
+  if (location.pathname.startsWith('/shop/')) return <Shop />;
+  if (location.pathname.startsWith('/book/')) return <Book />;
   if (s.loading) return <div className="center"><p className="mut">Loading TillTalk…</p></div>;
 
   if (!s.user) {
@@ -104,6 +117,15 @@ export default function App() {
       </Routes>
     );
   }
+  if (location.pathname.startsWith('/print/')) {
+    return (
+      <Routes>
+        <Route path="/print/kot/:id" element={<PrintKot />} />
+        <Route path="/print/khata/:id" element={<PrintKhata />} />
+        <Route path="/print/:kind/:id" element={<PrintDoc />} />
+      </Routes>
+    );
+  }
   return (
     <>
       <OfflineBar />
@@ -146,6 +168,15 @@ export default function App() {
           <Route path="/cash" element={<CashBook />} />
           <Route path="/alerts" element={s.role === 'owner' ? <Alerts /> : <Navigate to="/" />} />
           <Route path="/admin" element={s.isAdmin ? <Admin /> : <Navigate to="/" />} />
+          <Route path="/approvals" element={s.can('settings') ? <Approvals /> : <Navigate to="/" />} />
+          <Route path="/summary" element={s.can('settings') ? <DaySummary /> : <Navigate to="/" />} />
+          <Route path="/insights" element={s.can('settings') ? <Insights /> : <Navigate to="/" />} />
+          <Route path="/backup" element={s.role === 'owner' ? <Suspense fallback={<p className="mut">Loading…</p>}><Backup /></Suspense> : <Navigate to="/" />} />
+          <Route path="/vouchers" element={<Vouchers />} />
+          <Route path="/tables" element={<Tables />} />
+          <Route path="/appointments" element={<Appointments />} />
+          <Route path="/expiring" element={<Expiring />} />
+          <Route path="/school" element={<School />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </main>

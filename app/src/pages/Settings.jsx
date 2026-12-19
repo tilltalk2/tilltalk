@@ -7,6 +7,7 @@ import { supabase, friendly } from '../lib/supabase.js';
 import { useSession, toast } from '../lib/session.jsx';
 import { inr, STORE_TYPES, GST_RATES } from '../lib/format.js';
 import Staff from './Staff.jsx';
+import { BillSettings, Controls, PublicPages, ReferShop, Packages, PayPlan } from './SettingsMore.jsx';
 
 export default function Settings() {
   const s = useSession();
@@ -21,7 +22,12 @@ export default function Settings() {
       {s.can('settings') && <Profile store={store} owner={s.role === 'owner'} onSaved={s.refresh} />}
       {s.can('settings') && <PackSettings store={store} onSaved={s.refresh} />}
       {s.role === 'owner' && <Loyalty store={store} onSaved={s.refresh} />}
+      {s.role === 'owner' && <Controls store={store} onSaved={s.refresh} />}
+      {s.can('settings') && <BillSettings store={store} onSaved={s.refresh} />}
       {s.can('settings') && <Products storeId={store.id} />}
+      {s.can('settings') && <Packages store={store} />}
+      {s.can('settings') && <PublicPages store={store} onSaved={s.refresh} />}
+      {s.role === 'owner' && <ReferShop store={store} />}
       <button className="btn ghost" onClick={logOut}>Log out</button>
     </>
   );
@@ -93,6 +99,7 @@ function Plan() {
           </div>
         ))}
       </div>
+      <PayPlan store={store} plans={plans} />
     </section>
   );
 }

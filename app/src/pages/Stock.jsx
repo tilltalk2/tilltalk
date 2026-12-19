@@ -49,6 +49,7 @@ function StockList({ store, mgr }) {
         {mgr && <div className="kpi"><span>Stock value at cost</span><b>{inr(value)}</b></div>}
       </div>
       {mgr && <Link className="btn" to="/stock/purchase/new">Record goods bought</Link>}
+      {(store.packs || []).includes('expiry') && <Link className="btn ghost" to="/expiring">Expiring soon</Link>}
       {list.length > 8 && <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label="Search stock" />}
       <div className="list">
         {shown.map((p) => (
@@ -226,6 +227,33 @@ export function NewPurchase() {
     addP(p);
     return { ok: true, text: had ? `${p.name} is already in the list: change its quantity there` : `✓ ${p.name} added` };
   }
+  // Photo of the supplier's bill -> items filled in (needs the read-bill function in Supabase)
+  const [reading, setReading] = useState(false);
+  async function readPhoto(e) {
+    const file = e.target.files?.[0]; e.target.value = '';
+    if (!file) return;
+    setReading(true); setErr('');
+    try {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('That file isn\'t a photo')); i.src = URL.createObjectURL(file); });
+      const k = Math.min(1, 1800 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const b64 = c.toDataURL('image/jpeg', 0.85).split(',')[1];
+      const { data, error } = await supabase.functions.invoke('read-bill', { body: { store_id: store.id, image: b64, media_type: 'image/jpeg' } });
+      if (error) { let m = error.message; try { const j = await error.context.json(); if (j?.error) m = j.error; } catch { /* keep */ } throw new Error(/Failed to send|not found|404/i.test(m) ? 'Reading bills from photos isn\'t set up yet.' : m); }
+      const norm = (x) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const lines = (data.items || []).map((i) => {
+        const p = products.find((x) => norm(x.name) === norm(i.name)) || products.find((x) => norm(i.name).includes(norm(x.name)) && norm(x.name).length > 3);
+        return { pid: p?.id || '', name: p ? p.name : i.name, qty: String(i.qty), cost: String(i.cost), gst: String(i.gst_rate), batch: i.batch, expiry: i.expiry };
+      });
+      setItems((l) => [...l, ...lines]);
+      if (data.invoice_no && !inv) setInv(data.invoice_no);
+      if (data.date && data.date <= localDate()) setDay(data.date);
+      if (data.supplier && !sup) { const m = sups.find((x) => norm(x.name) === norm(data.supplier)); if (m) setSup(m.id); else { setSup('__new'); setNewSup(data.supplier); } }
+      toast(`${lines.length} items read. Please check each line before saving.`);
+    } catch (x) { setErr(x.message); }
+    setReading(false);
+  }
   const t = useMemo(() => items.reduce((a, i) => {
     const v = (+i.qty || 0) * (+i.cost || 0);
     return { total: a.total + v, gst: a.gst + (v * +i.gst) / (100 + +i.gst) };
@@ -238,7 +266,7 @@ export function NewPurchase() {
     setBusy(true);
     const { data: id, error } = await supabase.rpc('create_purchase', {
       p_store: store.id,
-      p_items: items.map((i) => ({ product_id: i.pid || '', name: i.name.trim(), qty: +i.qty, cost: +i.cost, gst_rate: +i.gst })),
+      p_items: items.map((i) => ({ product_id: i.pid || '', name: i.name.trim(), qty: +i.qty, cost: +i.cost, gst_rate: +i.gst, batch: (i.batch || '').trim(), expiry: i.expiry || '' })),
       p_supplier: sup && sup !== '__new' ? sup : null, p_supplier_name: sup === '__new' ? newSup.trim() || null : null,
       p_invoice: inv.trim(), p_date: day, p_paid: paid !== 'No',
     });
@@ -281,6 +309,10 @@ export function NewPurchase() {
               <select value={i.gst} onChange={(e) => setI(k, 'gst', e.target.value)} aria-label="GST rate">{GST_RATES.map((g) => <option key={g} value={g}>{g}%</option>)}</select>
               <button className="chip" onClick={() => setItems((l) => l.filter((_, j) => j !== k))} aria-label={`Remove ${i.name || 'item'}`}>✕</button>
             </div>
+            {(store.packs || []).includes('expiry') && <div className="grid2">
+              <input value={i.batch || ''} onChange={(e) => setI(k, 'batch', e.target.value)} placeholder="Batch no" aria-label="Batch number" maxLength={30} />
+              <label className="small mut" style={{ gap: 2 }}>Expiry<input type="date" value={i.expiry || ''} onChange={(e) => setI(k, 'expiry', e.target.value)} aria-label="Expiry date" /></label>
+            </div>}
             {(+i.qty > 0 && +i.cost >= 0) && <span className="small mut">{inr(+i.qty * +i.cost)}{!i.pid ? ' · not one of your products, so no stock is added' : ''}</span>}
           </div>
         ))}
@@ -292,6 +324,7 @@ export function NewPurchase() {
           </select>
           <button className="btn ghost fixed" onClick={() => setScan(true)}>Scan</button>
         </div>
+        <label className="btn ghost" style={{ cursor: 'pointer' }}>{reading ? 'Reading the bill…' : 'Fill from a photo of the bill'}<input type="file" accept="image/*" capture="environment" onChange={readPhoto} disabled={reading} style={{ display: 'none' }} /></label>
         <p className="small mut" style={{ margin: 0 }}>Enter the cost of one unit including GST, as on the supplier's bill.</p>
       </section>
       <div style={{ display: 'grid', gap: 4 }}>

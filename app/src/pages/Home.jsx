@@ -9,13 +9,27 @@ import { Icon, Loading } from '../lib/ui.jsx';
 export default function Home() {
   const { store, role, can } = useSession();
   const [d, setD] = useState(null);
+  const [asks, setAsks] = useState(0);
+  // Discount requests from cashiers, checked every 15 seconds
+  useEffect(() => {
+    if (!can('settings')) return;
+    const look = () => supabase.from('discount_asks').select('id', { count: 'exact', head: true }).eq('store_id', store.id).eq('status', 'waiting')
+      .gte('created_at', new Date(Date.now() - 6 * 36e5).toISOString()).then(({ count }) => setAsks(count || 0));
+    look(); const tm = setInterval(look, 15000); return () => clearInterval(tm);
+  }, [store.id]);
+  // A shop that signed up through another shop's link: save who referred it
+  useEffect(() => {
+    let ref = null; try { ref = localStorage.getItem('tt_ref'); } catch { /* private mode */ }
+    if (!ref || role !== 'owner' || store.referred_by) return;
+    supabase.rpc('set_store_referrer', { p_store: store.id, p_code: ref }).then(() => { try { localStorage.removeItem('tt_ref'); } catch { /* ignore */ } });
+  }, [store.id]);
 
   useEffect(() => {
     let live = true;
     (async () => {
       const since = new Date(startOfDay() - 40 * 864e5).toISOString();
       const [recent, credit, usage, alerts, due, stock] = await Promise.all([
-        supabase.from('bills').select('id,bill_no,total,advance,payment_mode,paid_at,cancelled_at,created_at,upi_confirmed_at,customer:customers!bills_customer_id_fkey(name)')
+        supabase.from('bills').select('id,bill_no,total,advance,payment_mode,paid_at,cancelled_at,created_at,upi_confirmed_at,split,customer:customers!bills_customer_id_fkey(name)')
           .eq('store_id', store.id).gte('created_at', since).order('created_at', { ascending: false }),
         supabase.from('bills').select('total,advance').eq('store_id', store.id).eq('payment_mode', 'Credit').is('paid_at', null).is('cancelled_at', null),
         supabase.rpc('store_usage', { p_store: store.id }),
@@ -68,7 +82,7 @@ export default function Home() {
         {u && <div className="kpi"><span className="small mut">Offer messages this month</span><b>{u.mkt_used} / {u.mkt_included}</b></div>}
         {u && <div className="kpi"><span className="small mut">Bill messages this month</span><b>{u.util_used} / {u.util_included}</b></div>}
       </div>
-      {(() => { const w = ok.filter((b) => b.payment_mode === 'UPI' && !b.upi_confirmed_at); return w.length > 0 && (
+      {(() => { const w = ok.filter((b) => (b.payment_mode === 'UPI' || (b.payment_mode === 'Split' && +b.split?.UPI > 0)) && !b.upi_confirmed_at); return w.length > 0 && (
         <Link className="card" to={`/bill/${w[0].id}`} style={{ textDecoration: 'none', color: 'inherit', borderColor: 'var(--warn)' }}>
           <b style={{ color: 'var(--warn)' }}>{w.length} UPI bill{w.length === 1 ? '' : 's'} waiting for payment confirmation</b>
           <span className="small mut">#{w[0].bill_no} · {inr(w[0].total)}. Tap to confirm once the money arrives.</span>
@@ -79,11 +93,21 @@ export default function Home() {
           <span className="small mut">{d.alerts[0].text}</span>
         </Link>
       )}
+      {asks > 0 && can('settings') && (
+        <Link className="card" to="/approvals" style={{ textDecoration: 'none', color: 'inherit', borderColor: 'var(--warn)' }}>
+          <b style={{ color: 'var(--warn)' }}>{asks} discount request{asks === 1 ? '' : 's'} waiting for you</b>
+          <span className="small mut">A cashier is waiting at the counter. Tap to say yes or no.</span>
+        </Link>
+      )}
       <Link className="btn" to="/bill/new"><Icon.bill /> {tr('New bill')}</Link>
       {role !== 'owner' && <Clock />}
       <div className="tools">
         {[
+          (store.packs || []).includes('tables') && ['/tables', 'Tables'],
           (store.packs || []).includes('jobs') && ['/orders', tr('Orders') + (d.due ? ` (${d.due} due)` : '')],
+          ((store.packs || []).includes('appointments') || store.settings?.booking_on) && ['/appointments', 'Appointments'],
+          (store.packs || []).includes('school') && ['/school', 'Students and fees'],
+          (store.packs || []).includes('expiry') && ['/expiring', 'Expiring soon'],
           ['/reminders', tr('Reminders')],
           ['/offers', tr('Offers')],
           ['/cash', tr('Cash book')],
@@ -91,6 +115,10 @@ export default function Home() {
           ['/quotes', tr('Quotes')],
           can('settings') && ['/staff-report', tr('Staff report')],
           can('settings') && ['/gst', tr('GST report')],
+          can('settings') && ['/summary', 'Day summary'],
+          can('settings') && ['/insights', 'Insights'],
+          ['/vouchers', 'Gift vouchers'],
+          role === 'owner' && ['/backup', 'Backup and Tally'],
           role === 'owner' && ['/alerts', tr('Alerts')],
           role === 'owner' && ['/branches', tr('Branches')],
         ].filter(Boolean).map(([to, l]) => <Link key={to} className="btn ghost" to={to}>{l}</Link>)}
@@ -109,7 +137,7 @@ export default function Home() {
 export function BillRow({ b }) {
   const tag = b.cancelled_at ? <span className="tag due">Cancelled</span>
     : b.payment_mode === 'Credit' ? <span className={'tag ' + (b.paid_at ? 'ok' : 'due')}>{b.paid_at ? 'Paid' : 'Credit'}</span>
-    : b.payment_mode === 'UPI' && !b.upi_confirmed_at ? <span className="tag due">UPI to confirm</span>
+    : (b.payment_mode === 'UPI' || (b.payment_mode === 'Split' && +b.split?.UPI > 0)) && !b.upi_confirmed_at ? <span className="tag due">UPI to confirm</span>
     : <span className="tag">{b.payment_mode}</span>;
   return (
     <Link className="item" to={`/bill/${b.id}`}>

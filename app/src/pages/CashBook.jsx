@@ -58,7 +58,7 @@ export default function CashBook() {
 
   const Row = ({ l, v, sub }) => <div className="bx" style={{ fontSize: 15, color: 'var(--ink)' }}><span>{l}{sub && <span className="small mut"> · {sub}</span>}</span><b>{inr(v)}</b></div>;
   const diff = closed ? +cd.counted - +cd.expected : 0;
-  const profit = n('total_sales') - n('cost_of_goods') - n('running_expenses');
+  const profit = n('total_sales') - n('returns_total') - n('cost_of_goods') - n('running_expenses');
 
   return (
     <>
@@ -76,6 +76,8 @@ export default function CashBook() {
         <Row l="+ Cash sales" v={n('cash_sales')} />
         <Row l="+ Credit paid back in cash" v={n('credit_cash')} />
         {n('advances_cash') > 0 && <Row l="+ Order advances in cash" v={n('advances_cash')} />}
+        {n('wallet_cash') > 0 && <Row l="+ Wallet money and gift vouchers in cash" v={n('wallet_cash')} />}
+        {n('refunds_cash') > 0 && <Row l="− Cash given back for returns" v={n('refunds_cash')} />}
         <Row l="− Expenses paid in cash" v={n('expenses_cash')} />
         <Row l="− Cash taken by owner" v={n('owner_took')} />
         <div className="bx" style={{ color: 'var(--ink)', borderTop: '1px solid var(--line)', paddingTop: 10, alignItems: 'center' }}>
@@ -99,12 +101,15 @@ export default function CashBook() {
         <div className="kpi"><span className="small mut">UPI</span><b>{inr(n('upi'))}</b></div>
         <div className="kpi"><span className="small mut">Card</span><b>{inr(n('card'))}</b></div>
         <div className="kpi"><span className="small mut">Given on credit</span><b>{inr(n('credit_given'))}</b></div>
+        {n('returns_total') > 0 && <div className="kpi"><span className="small mut">Returns</span><b>{inr(n('returns_total'))}</b></div>}
+        {n('wallet_used') > 0 && <div className="kpi"><span className="small mut">Paid from wallet or voucher</span><b>{inr(n('wallet_used'))}</b></div>}
       </div>
 
       {can('settings') && (
         <section className="card">
           <h3>Profit for the day</h3>
           <Row l="Sales" v={n('total_sales')} />
+          {n('returns_total') > 0 && <Row l="− Returns" v={n('returns_total')} />}
           <Row l="− Cost of items sold" v={n('cost_of_goods')} />
           <Row l="− Running expenses" v={n('running_expenses')} />
           <div className="bx" style={{ color: 'var(--ink)', borderTop: '1px solid var(--line)', paddingTop: 10 }}>

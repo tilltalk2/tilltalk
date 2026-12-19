@@ -14,6 +14,8 @@ export default function Register({ finishing }) {
   const [f, setF] = useState({ name: '', owner: '', type: 'Grocery', city: '', phone: '', whatsapp: '', gstin: '', upi: '', plan: 'starter', pw: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  // Came from another shop's referral link: remember the code until the store is approved
+  useState(() => { const r = new URLSearchParams(location.search).get('ref'); if (r && /^TT[0-9A-F]{5}$/i.test(r)) try { localStorage.setItem('tt_ref', r.toUpperCase()); } catch { /* ignore */ } });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   useEffect(() => {

@@ -9,6 +9,10 @@ export const PACKS = [
   ['measure', 'Measurements', 'Keep each customer\'s measurements on their page (tailors, boutiques).'],
   ['eyes', 'Eye prescriptions', 'Record eye tests and send yearly eye-test reminders (opticians).'],
   ['gold', 'Gold and jewellery', 'Today\'s gold rate, weight × rate + making charges on the bill, and old-gold exchange (jewellers).'],
+  ['tables', 'Restaurant tables', 'Open tables, add items as guests order, print kitchen tickets (KOT), then bill (restaurants, cafés).'],
+  ['appointments', 'Appointments', 'Book customers in at the counter or let them ask online; send confirmations and reminders (salons, clinics, opticians).'],
+  ['expiry', 'Expiry dates', 'Enter batch and expiry with purchases, and see what\'s expiring soon (pharmacies, groceries, bakeries).'],
+  ['school', 'School and coaching fees', 'Students by class, fees raised for a whole class at once, and WhatsApp reminders to parents.'],
 ];
 
 // Settings: switch trade tools on or off, and the gold rates.

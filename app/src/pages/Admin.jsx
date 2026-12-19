@@ -97,6 +97,8 @@ export default function Admin() {
       </section>
     )}
 
+    <Payments stores={stores} plans={plans} onDone={load} />
+
     <section style={{ display: 'grid', gap: 8 }}>
       <div className="row" style={{ alignItems: 'center' }}>
         <h3 style={{ flex: '1 1 auto' }}>Stores</h3>
@@ -109,7 +111,7 @@ export default function Admin() {
             const u = usage[x.id];
             return (
               <tr key={x.id}>
-                <td data-l="Store"><b>{x.name}</b><div className="small mut">{x.owner_name} · {x.type}{x.city ? ' · ' + x.city : ''} · {x.phone}<br />since {dstr(x.created_at)}{x.gstin ? ' · GSTIN ' + x.gstin : ''}</div><button className="chip" style={{ marginTop: 6 }} onClick={() => resetOwner(x)}>Reset owner password</button></td>
+                <td data-l="Store"><b>{x.name}</b><div className="small mut">{x.owner_name} · {x.type}{x.city ? ' · ' + x.city : ''} · {x.phone}<br />since {dstr(x.created_at)}{x.gstin ? ' · GSTIN ' + x.gstin : ''}{x.paid_until ? ` · paid until ${dstr(x.paid_until)}` : ''}<br />Code {x.ref_code}{x.referred_by ? ` · referred by ${stores.find((y) => y.id === x.referred_by)?.name || 'a shop'}` : ''}{stores.filter((y) => y.referred_by === x.id).length ? ` · referred ${stores.filter((y) => y.referred_by === x.id).length}` : ''}</div><button className="chip" style={{ marginTop: 6 }} onClick={() => resetOwner(x)}>Reset owner password</button></td>
                 <td data-l="Plan"><select value={x.plan_id} onChange={(e) => setPlan(x.id, e.target.value, null)} aria-label={`Plan for ${x.name}`}>{plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></td>
                 <td data-l="Status">
                   <select value={x.status} onChange={(e) => setPlan(x.id, null, e.target.value)} aria-label={`Status for ${x.name}`}>{['pending', 'trial', 'active', 'suspended'].map((t) => <option key={t} value={t}>{t === 'pending' ? 'waiting' : t}</option>)}</select>
@@ -214,5 +216,47 @@ function PlanForm({ plan, sort, onSaved, onCancel }) {
         {onCancel && <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>}
       </div>
     </form>
+  );
+}
+
+// Plan fees paid by UPI: TillTalk's UPI ID, and payments to confirm.
+function Payments({ stores, plans, onDone }) {
+  const [upi, setUpi] = useState(null);
+  const [list, setList] = useState([]);
+  const load = () => {
+    supabase.from('platform_settings').select('value').eq('key', 'upi').maybeSingle().then(({ data }) => setUpi(data?.value?.id || ''));
+    supabase.from('plan_payments').select('*').order('created_at', { ascending: false }).limit(50).then(({ data }) => setList(data || []));
+  };
+  useEffect(() => { load(); }, []);
+  async function saveUpi(e) {
+    e.preventDefault();
+    const v = upi.trim();
+    if (v && !/^[A-Za-z0-9._-]{2,}@[A-Za-z0-9.-]{2,}$/.test(v)) { toast('That doesn\'t look like a UPI ID'); return; }
+    const { error } = await supabase.from('platform_settings').upsert({ key: 'upi', value: { id: v } });
+    if (error) toast(friendly(error)); else toast('Saved');
+  }
+  async function decide(x, ok) {
+    const { error } = await supabase.rpc('admin_decide_payment', { p_payment: x.id, p_ok: ok });
+    if (error) toast(friendly(error)); else { toast(ok ? 'Confirmed: plan extended' : 'Rejected'); load(); onDone(); }
+  }
+  if (upi === null) return null;
+  const name = (id) => stores.find((s) => s.id === id)?.name || '?';
+  return (
+    <section className="card">
+      <h3>Plan fees by UPI</h3>
+      <form className="row" onSubmit={saveUpi} style={{ gap: 8 }}>
+        <input value={upi} onChange={(e) => setUpi(e.target.value)} placeholder="TillTalk's UPI ID, e.g. tilltalk@okaxis" aria-label="TillTalk UPI ID" style={{ flex: 1 }} />
+        <button className="btn ghost fixed">Save</button>
+      </form>
+      <span className="small mut">Shop owners see a QR for this UPI ID in Settings → Plan, pay, and send the UPI reference. Check the money arrived in your bank app, then confirm here.</span>
+      {list.map((x) => (
+        <div className="bx" key={x.id} style={{ color: 'var(--ink)', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ flex: 1 }}>{name(x.store_id)} · {plans.find((p) => p.id === x.plan_id)?.name} · {x.months === 12 ? '1 year' : '1 month'} · <b>{inr(x.amount)}</b><br /><span className="small mut">UTR {x.utr} · {dstr(x.created_at)}</span></span>
+          {x.status === 'submitted'
+            ? <><button className="chip" onClick={() => decide(x, true)}>Money received</button><button className="chip" onClick={() => decide(x, false)}>Not received</button></>
+            : <span className={'tag ' + (x.status === 'confirmed' ? 'ok' : 'due')}>{x.status}</span>}
+        </div>
+      ))}
+    </section>
   );
 }
