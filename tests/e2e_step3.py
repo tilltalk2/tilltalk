@@ -1,6 +1,6 @@
 # Step 3 end-to-end: cash book, orders, reminders, offers, alerts.
 # Needs an approved test store (OWNER, password testpass123).
-import asyncio, os, sys, re
+import asyncio, re, os, sys, re
 from playwright.async_api import async_playwright
 
 BASE = os.environ.get('APP', 'http://localhost:4173')
@@ -98,6 +98,12 @@ async def main():
         await shot('reminders')
 
         print('Offers')
+        # offers go only to customers who agreed: record agreement on one customer's page first
+        await pg.goto(BASE + '/customers'); await has('Credit Customer')
+        await pg.get_by_role('link', name=re.compile('Credit Customer')).first.click(); await pg.wait_for_selector('text=/Agrees to offers|Stop offers/', timeout=15000)
+        if await pg.get_by_role('button', name='Agrees to offers').count():
+            await pg.get_by_role('button', name='Agrees to offers').click(); await has('Stop offers')
+        ok(await has('Stop offers'), 'customer\'s agreement to offers recorded')
         await pg.goto(BASE + '/offers'); await pg.wait_for_timeout(2500)
         t = await pg.locator('main').inner_text()
         if "aren't part of your plan" in t:
