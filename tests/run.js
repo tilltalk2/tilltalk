@@ -505,6 +505,67 @@ const ok = (cond, name) => { if (cond) { pass++; console.log('  ✓', name); } e
   const ex = await as('suresh', 'select * from public.expiring($1,30)', [A]);
   ok(ex.length === 1 && ex[0].batch === 'B12' && ex[0].days_left >= 9, 'goods expiring soon are listed with their batch');
   }
+  {
+  console.log('\nBatch 8: add-ons, wholesale, warranty, orders, delivery, salary');
+  const anon = async (q, params = []) => { await db.exec('set role anon;'); try { return (await db.query(q, params)).rows; } finally { await db.exec('reset role;'); } };
+  // add-ons
+  ok((await as('suresh', `select public.has_addon($1,'school') v`, [A]))[0].v === true, 'existing shops get add-ons free for 30 days');
+  await as(null, `delete from store_addons where store_id=$1`, [A]);
+  await as(null, `update plans set addons='{}' where id=(select plan_id from stores where id=$1)`, [A]);
+  ok(+(await as('ravi', `select public.addon_price($1,'online') p`, [A]))[0].p === 199, 'online shop costs ₹199 a month');
+  ok(await fails('ravi', `update stores set addon_discount_pct=100 where id=$1`, [A]), 'an owner can\'t give themselves a discount');
+  await as('admin', `update stores set addon_discount_pct=50 where id=$1`, [A]);
+  ok(+(await as('ravi', `select public.addon_price($1,'online') p`, [A]))[0].p === 100, 'TillTalk can give a shop 50% off add-ons (₹100)');
+  await as('admin', `insert into store_addon_prices(store_id,addon_id,price) values ($1,'backup',0)`, [A]);
+  ok((await as('suresh', `select public.has_addon($1,'backup') v`, [A]))[0].v === true, 'a special price of ₹0 opens an add-on for that shop');
+  await as('admin', `update stores set addon_discount_pct=0 where id=$1`, [A]);
+  ok((await as('suresh', `select public.has_addon($1,'online') v`, [A]))[0].v === false, 'a priced add-on is locked until paid');
+  const slug = (await as('ravi', 'select slug from stores where id=$1', [A]))[0].slug;
+  ok((await anon('select public.catalogue($1) c', [slug]))[0].c === null, 'the online shop page closes without the add-on');
+  ok(await fails('suresh', `insert into tabs(store_id,kind,label) values ($1,'table','T9')`, [A]), 'restaurant tables need their add-on');
+  await as('suresh', `insert into tabs(store_id,kind,label) values ($1,'hold','H1')`, [A]);
+  ok(true, 'held bills still work without it');
+  ok(await fails('ravi', `insert into store_addons(store_id,addon_id) values ($1,'online')`, [A]), 'an owner can\'t unlock an add-on themselves');
+  const ap = (await as('ravi', `select public.submit_addon_payment($1,'online',1,'ADD0N12345') id`, [A]))[0].id;
+  ok(+(await as('admin', 'select amount from plan_payments where id=$1', [ap]))[0].amount === 199, 'owner pays for an add-on by UPI');
+  await as('admin', 'select public.admin_decide_payment($1,true)', [ap]);
+  ok((await as('suresh', `select public.has_addon($1,'online') v`, [A]))[0].v === true && (await anon('select public.catalogue($1) c', [slug]))[0].c !== null, 'after TillTalk confirms, the add-on opens for a month');
+  await as(null, `update plans set addons = '{tables}' where id = (select plan_id from stores where id=$1)`, [A]);
+  ok((await as('suresh', `select public.has_addon($1,'tables') v`, [A]))[0].v === true, 'a plan can include an add-on');
+  // wholesale
+  const wp = (await as('meena', `insert into products(store_id,name,price,wholesale_price,gst_rate) values ($1,'Oil tin',2000,1700,5) returning id`, [A]))[0].id;
+  const wc = (await as('suresh', `insert into customers(store_id,name,phone,price_list) values ($1,'Kirana','9630000001','wholesale') returning price_list`, [A]))[0];
+  ok(wc.price_list === 'retail', 'a cashier can\'t make a wholesale customer');
+  await as('meena', `update customers set price_list='wholesale' where store_id=$1 and phone='9630000001'`, [A]);
+  const wb = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash','9630000001')`, [A, JSON.stringify([{ name: 'Oil tin', price: 1700, qty: 2, gst_rate: 5, product_id: wp }])]))[0];
+  ok((await as('ravi', `select count(*)::int n from alerts where bill_id=$1`, [wb.bill_id]))[0].n === 0, 'wholesale price to a wholesale customer raises no alert');
+  const rb = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash','9630000002')`, [A, JSON.stringify([{ name: 'Oil tin', price: 1700, qty: 2, gst_rate: 5, product_id: wp }])]))[0];
+  ok((await as('ravi', `select count(*)::int n from alerts where bill_id=$1`, [rb.bill_id]))[0].n === 1, 'wholesale price to a retail customer alerts the owner');
+  // serial + warranty
+  const sb = (await as('suresh', `select * from public.create_bill($1,$2::jsonb,0,'Cash','9630000003')`, [A, JSON.stringify([{ name: 'Phone', price: 15000, qty: 1, gst_rate: 18, serial: '356938035643809', warranty_months: 12 }])]))[0];
+  const si = (await as('suresh', `select serial, warranty_months from bill_items where bill_id=$1`, [sb.bill_id]))[0];
+  ok(si.serial === '356938035643809' && si.warranty_months === 12, 'bills keep the IMEI/serial and warranty');
+  // purchase order
+  const po = (await as('meena', `select * from public.create_po($1,null,$2::jsonb,'urgent')`, [A, JSON.stringify([{ product_id: wp, name: 'Oil tin', qty: 10, cost: 1500 }])]))[0];
+  ok(po.po_no === 1, 'a purchase order gets number #1');
+  ok(await fails('suresh', `select * from public.create_po($1,null,'[{"name":"x","qty":1}]'::jsonb)`, [A]), 'cashiers can\'t order from suppliers');
+  // delivery
+  ok(await fails('suresh', `select * from public.create_delivery($1,'9630000004','Raj','12 MG Road','[{"name":"Rice","price":350,"qty":1}]'::jsonb)`, [A], 'add-on'), 'home delivery needs its add-on');
+  await as(null, `insert into store_addons(store_id,addon_id) values ($1,'delivery')`, [A]);
+  const dv = (await as('suresh', `select * from public.create_delivery($1,'9630000004','Raj','12 MG Road','[{"name":"Rice","price":350,"qty":2}]'::jsonb)`, [A]))[0];
+  ok(dv.order_no === 1 && +(await as('suresh', 'select total from deliveries where id=$1', [dv.delivery_id]))[0].total === 700, 'a delivery order is made with its total');
+  ok((await as('suresh', `select address from customers where store_id=$1 and phone='9630000004'`, [A]))[0].address === '12 MG Road', 'the address is saved on the customer');
+  // customer page
+  const cu = (await as('ravi', `select id, access_token from customers where store_id=$1 and phone='9630000003'`, [A]))[0];
+  const acc = (await anon('select public.my_account($1,$2) a', [cu.id, cu.access_token]))[0].a;
+  ok(acc && acc.bills.length === 1 && acc.warranty.length === 1, 'the customer\'s own page shows bills and warranty');
+  ok((await anon('select public.my_account($1,$2) a', [cu.id, 'b'.repeat(32)]))[0].a === null, 'a wrong secret shows nothing');
+  // salary
+  await as('ravi', `insert into staff_pay(store_id,user_id,monthly) values ($1,$2,15000)`, [A, U.suresh]);
+  ok((await as('suresh', 'select * from staff_pay')).length === 0, 'staff can\'t see salaries');
+  ok(await fails('meena', `insert into salary_moves(store_id,user_id,month,kind,amount) values ($1,$2,current_date,'bonus',5000)`, [A, U.meena]), 'only the owner records salary');
+  await as(null, `update addons set price = 0`); await as(null, `update plans set addons='{}'`);
+  }
   await as(null, 'delete from stores where id=$1', [A]);
   ok((await as(null, 'select count(*)::int n from stock_moves')).length === 1, 'deleting a whole store still works');
 
